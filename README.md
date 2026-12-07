@@ -192,6 +192,8 @@ Uninstalling the chart does **not** delete running `Instance` resources or their
 
 ## Usage
 
+See the [parameter reference](docs/reference.md) for supported versions, topologies, and provider-specific parameters.
+
 Verify that the provider registered itself:
 
 ```bash
