@@ -607,6 +607,22 @@ code generation, and the backup/restore interfaces are documented once for all p
   built from `OPENEVEREST_BRANCH` of openeverest/openeverest (the tag of the core release
   `go.mod` requires, or `main` while `go.mod` pins a commit of core `main`).
 
+### Releasing
+
+Releases are tag-driven, but the tag must point at a commit already stamped with the
+release:
+
+1. Run `make bump VERSION=X.Y.Z` and merge the result through a pull request. It sets
+   `version` and `appVersion` in `Chart.yaml` and runs `make generate`, which stamps the
+   release into the Provider's `spec.release.version`. A pre-release (`X.Y.Z-rc1`) needs its
+   own bump commit too.
+2. Tag that commit `vX.Y.Z` and push the tag. `build.yaml` runs
+   `go tool provider-sdk verify --release --version X.Y.Z` and fails, before building any
+   image, unless the commit is stamped with `X.Y.Z`; `release.yaml` repeats the check before
+   packaging the chart.
+
+See [Cutting a Release](https://github.com/openeverest/provider-sdk/blob/main/PROVIDER_DEVELOPMENT.md#cutting-a-release).
+
 ## Troubleshooting
 
 ```bash
