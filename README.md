@@ -581,8 +581,8 @@ code generation, and the backup/restore interfaces are documented once for all p
 - **CI** — `.github/workflows/ci.yaml` runs lint, build, unit tests, and generated-file
   verification; `.github/workflows/integration-test.yaml` runs the integration suites;
   `.github/workflows/e2e-test.yaml` runs the e2e suites, with the OpenEverest controller
-  built from `OPENEVEREST_BRANCH` of openeverest/openeverest (core `main` until the next
-  core release).
+  built from `OPENEVEREST_BRANCH` of openeverest/openeverest (the tag of the core release
+  `go.mod` requires, or `main` while `go.mod` pins a commit of core `main`).
 
 ## Troubleshooting
 
