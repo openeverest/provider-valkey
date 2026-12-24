@@ -1,5 +1,6 @@
-# The Instance created from valkey-dev runs the preset's spec, which is the
-# provider's defaults: one primary with one replica.
+# The Instance created from valkey-dev, the default preset of the replication
+# topology, runs the preset's spec: one primary with one replica, limited to
+# 1 CPU and 2Gi, which caps the dataset at 75% of it, in memory only.
 apiVersion: valkey.io/v1alpha1
 kind: ValkeyCluster
 metadata:
@@ -14,8 +15,7 @@ spec:
       memory: 2Gi
   config:
     maxmemory: "1610612736"
-  persistence:
-    size: 10Gi
+  (persistence == null): true
 ---
 apiVersion: core.openeverest.io/v1alpha1
 kind: Instance

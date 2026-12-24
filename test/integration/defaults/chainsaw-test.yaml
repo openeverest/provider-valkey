@@ -5,15 +5,13 @@ metadata:
   name: defaults
 spec:
   description: |
-    The values a field the Instance leaves out gets (spec 015, section 4.13):
-    a minimal Instance of each topology, which names only the engine's type,
-    gets one replica per shard, limits of 1 CPU and 2Gi, a 10Gi persistent
-    volume deleted with the Instance, and a preferred spread of each shard
-    across nodes; the cluster topology gets 3 shards, and an Instance without
-    a topology runs as replication. The monitoring component without
-    resources gets an exporter limited to 100m CPU and 128Mi. These values
-    are frozen from the provider's first release built for OpenEverest
-    v2.0.0 until it declares them as defaults.
+    What an Instance that leaves fields out gets (spec 015): a minimal
+    Instance of each topology, which names only the engine's type, gets one
+    replica per shard and a preferred spread of each shard across nodes; the
+    cluster topology gets 3 shards, and an Instance without a topology runs
+    as replication. Capacity has no default: no requests or limits, no
+    maxmemory, and no persistence. The monitoring component without resources
+    gets an exporter limited to the provider's constant 100m CPU and 128Mi.
   catch:
     - script:
         content: kubectl -n $NAMESPACE get instance,valkeycluster -o yaml

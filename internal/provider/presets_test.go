@@ -44,9 +44,10 @@ func chartPresets(t *testing.T) map[string]*corev1alpha1.Instance {
 			ShortName string `json:"shortName"`
 		} `json:"provider"`
 		Presets []struct {
-			Name    string          `json:"name"`
-			Enabled bool            `json:"enabled"`
-			Spec    json.RawMessage `json:"spec"`
+			Name    string            `json:"name"`
+			Enabled bool              `json:"enabled"`
+			Labels  map[string]string `json:"labels"`
+			Spec    json.RawMessage   `json:"spec"`
 		} `json:"presets"`
 	}
 	require.NoError(t, yaml.Unmarshal(data, &values))
@@ -68,11 +69,37 @@ func chartPresets(t *testing.T) map[string]*corev1alpha1.Instance {
 
 		name := values.Provider.ShortName + "-" + p.Name
 		presets[name] = &corev1alpha1.Instance{
-			ObjectMeta: metav1.ObjectMeta{Name: "from-" + name, Namespace: "default"},
+			// The Instance carries the preset's labels, so that tests can
+			// find the default preset.
+			ObjectMeta: metav1.ObjectMeta{Name: "from-" + name, Namespace: "default", Labels: p.Labels},
 			Spec:       spec.InstanceSpec,
 		}
 	}
 	return presets
+}
+
+// defaultPresetLabel marks the ClusterInstancePreset the CLI and the UI pick
+// for its provider and topology.
+const defaultPresetLabel = "openeverest.io/default-preset"
+
+// defaultPresets returns the default preset of each topology, as an Instance,
+// and fails unless every topology has exactly one.
+func defaultPresets(t *testing.T) map[string]*corev1alpha1.Instance {
+	t.Helper()
+	defaults := map[string]*corev1alpha1.Instance{}
+	for name, in := range chartPresets(t) {
+		if in.Labels[defaultPresetLabel] != "true" {
+			continue
+		}
+		require.NotNil(t, in.Spec.Topology, "preset %s names its topology", name)
+		topology := in.Spec.Topology.Type
+		require.NotContains(t, defaults, topology, "two default presets for the %s topology", topology)
+		defaults[topology] = in
+	}
+	for topology := range generatedProviderSpec(t).Topologies {
+		require.Contains(t, defaults, topology, "no default preset for the %s topology", topology)
+	}
+	return defaults
 }
 
 // generatedProviderSpec reads the Provider spec the chart installs.

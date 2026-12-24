@@ -5,7 +5,8 @@ metadata:
   name: presets
 spec:
   description: |
-    The chart installs the valkey-dev, valkey-prod-replication and
+    The chart installs the valkey-dev and valkey-dev-cluster default
+    presets, valkey-persistent, valkey-prod-replication and
     valkey-prod-cluster ClusterInstancePresets. Every preset is admitted as
     an Instance spec (server-side dry run, so the provider's admission webhook
     checks it), and an Instance created from valkey-dev becomes Ready. The
@@ -29,7 +30,7 @@ spec:
         - script:
             content: |
               set -eu
-              for preset in valkey-dev valkey-prod-replication valkey-prod-cluster; do
+              for preset in valkey-dev valkey-dev-cluster valkey-persistent valkey-prod-replication valkey-prod-cluster; do
                 kubectl get clusterinstancepreset "$preset" -o json \
                   | jq --arg p "$preset" --arg ns "$NAMESPACE" '{
                       apiVersion: "core.openeverest.io/v1alpha1",

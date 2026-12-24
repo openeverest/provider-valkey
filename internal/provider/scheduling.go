@@ -35,8 +35,8 @@ const clusterPodLabel = "valkey.io/cluster"
 // valkey-operator recommends for availability, and still schedule on a
 // single node. The term selects the provider's pods, narrowed by
 // matchLabelKeys to those of the same cluster and shard as the pod being
-// scheduled, so the same value applies to every Instance. It must match the
-// defaults: blocks in definition/topologies.
+// scheduled, so the same value applies to every Instance. It is the
+// provider's documented placement, not a value written into the Instance.
 func defaultSchedulingPolicy() *commonv1alpha1.SchedulingPolicy {
 	return &commonv1alpha1.SchedulingPolicy{
 		Affinity: &corev1.Affinity{
@@ -57,9 +57,9 @@ func defaultSchedulingPolicy() *commonv1alpha1.SchedulingPolicy {
 }
 
 // buildScheduling places the pods of the named cluster from the engine's
-// scheduling policy, or defaultSchedulingPolicy when it sets none.
-// schedulingPolicy is defaultable: a policy that is set replaces the default
-// as a whole, so schedulingPolicy: {} sets no constraints.
+// scheduling policy, or defaultSchedulingPolicy when it sets none. A policy
+// that is set replaces the provider's placement as a whole, so
+// schedulingPolicy: {} sets no constraints.
 func buildScheduling(clusterName string, policy *commonv1alpha1.SchedulingPolicy) *valkeyv1alpha1.SchedulingSpec {
 	if policy == nil {
 		policy = defaultSchedulingPolicy()

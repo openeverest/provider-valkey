@@ -11,43 +11,23 @@
 config:
   components:
     engine:
-      # The values a field the Instance leaves out gets. They must match the
-      # Go fallbacks in internal/provider/valkeycluster.go and the form's
-      # defaultValues below (TestGoFallbacksMatchTopologyDefaults). Frozen
-      # from OpenEverest v2.0.0 GA until the provider declares them.
-      # Limits only: Kubernetes sets the requests to them. Not a default but
-      # tuning Sync derives from the limit: with a memory limit and no
-      # maxmemory in the engine's config, Sync sets maxmemory to 75% of the
-      # limit, leaving headroom for forks and buffers; maxmemory-policy
-      # keeps Valkey's noeviction.
+      # The shape an Instance that leaves it out gets; it must match the Go
+      # fallback in internal/provider/valkeycluster.go and the default preset
+      # (TestShapeDefaultsMatchTopologiesAndPresets). Capacity is never
+      # defaulted:
+      # - Without resources, or with resources: {}, the Valkey server has no
+      #   requests or limits. Resources that are set must include
+      #   limits.memory. With a memory limit and no maxmemory in the
+      #   engine's config, Sync sets maxmemory to 75% of the limit, leaving
+      #   headroom for forks and buffers; maxmemory-policy keeps Valkey's
+      #   noeviction.
+      # - Without storage.size the instance runs without persistence, in
+      #   valkey-operator's ephemeral mode. storage.size turns it on, and
+      #   can be set only when the instance is created.
+      # - Without schedulingPolicy the members of each shard prefer separate
+      #   nodes; a policy that is set replaces that, and {} sets none.
       defaults:
         replicas: 1
-        resources:
-          limits:
-            cpu: "1"
-            memory: 2Gi
-        storage:
-          size: 10Gi
-        # The members of each shard prefer separate nodes, and still
-        # schedule on a single node.
-        schedulingPolicy:
-          affinity:
-            podAntiAffinity:
-              preferredDuringSchedulingIgnoredDuringExecution:
-                - weight: 100
-                  podAffinityTerm:
-                    labelSelector:
-                      matchLabels:
-                        core.openeverest.io/provider: valkey
-                    matchLabelKeys:
-                      - valkey.io/cluster
-                      - valkey.io/shard-index
-                    topologyKey: kubernetes.io/hostname
-      # What {} means for each group: storage is defaultable per leaf, so
-      # storage: {} gets the default size. resources and schedulingPolicy
-      # are defaultable as a whole: a value replaces the default, so
-      # resources: {} sets no requests and no limits, and
-      # schedulingPolicy: {} no placement constraints.
       supportedFields:
         properties:
           storage: {}
@@ -63,13 +43,9 @@ config:
               topologySpreadConstraints: {}
     monitoring:
       optional: true
-      defaults:
-        resources:
-          limits:
-            cpu: 100m
-            memory: 128Mi
-      # The exporter is a sidecar in the engine pods, which place it. Its
-      # resources are defaultable: resources: {} sets no requests and no limits.
+      # The exporter is a sidecar in the engine pods, which place it. Without
+      # resources it gets the provider's constant limits of 100m CPU and
+      # 128Mi; resources: {} sets no requests and no limits.
       supportedFields:
         properties:
           resources: {}
@@ -139,17 +115,16 @@ ui:
               path: spec.components.engine.storage.size
               fieldParams:
                 label: Disk
-                defaultValue: 10
+                helperText: Leave empty to keep the data in memory only. Persistence can only be set when the instance is created.
                 unit: Gi
               validation:
-                required: true
                 int: true
                 min: 1
                 modes:
                   edit:
                     celExpressions:
-                      - celExpr: "double(spec.components.engine.storage.size) >= double(original.spec.components.engine.storage.size)"
-                        message: Disk size cannot be decreased
+                      - celExpr: "!has(original.spec.components.engine.storage) || !has(original.spec.components.engine.storage.size) || (has(spec.components.engine.storage) && has(spec.components.engine.storage.size) && double(spec.components.engine.storage.size) >= double(original.spec.components.engine.storage.size))"
+                        message: Disk size cannot be decreased or removed
           componentsOrder:
             - cpu
             - memory

@@ -90,8 +90,8 @@ func TestBuildClusterSpecShards(t *testing.T) {
 	}
 }
 
-// Engine resources are defaultable: an Instance without them gets the
-// default, and resources: {} is a value, no requests and no limits.
+// Engine resources have no default: without them, or with resources: {},
+// the Valkey server has no requests and no limits.
 func TestBuildClusterSpecEngineResources(t *testing.T) {
 	custom := corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("4Gi")}}
 	tests := []struct {
@@ -99,7 +99,7 @@ func TestBuildClusterSpecEngineResources(t *testing.T) {
 		resources *corev1.ResourceRequirements
 		want      corev1.ResourceRequirements
 	}{
-		{name: "unset", want: resourceLimits("1", "2Gi")},
+		{name: "unset", want: corev1.ResourceRequirements{}},
 		{name: "empty", resources: &corev1.ResourceRequirements{}, want: corev1.ResourceRequirements{}},
 		{name: "set", resources: &custom, want: custom},
 	}
@@ -118,8 +118,10 @@ func TestBuildClusterSpecEngineResources(t *testing.T) {
 	}
 }
 
-// An engine without a storage size gets a volume of the default size, so
-// that its data survives a restart; storage: {} gets the default size too.
+// Persistence is opt-in: an engine with storage.size gets volumes of that
+// size, deleted with the Instance; without it, the cluster runs ephemeral.
+// valkey-operator can neither add persistence to an existing cluster nor
+// remove it.
 func TestBuildClusterSpecEnginePersistence(t *testing.T) {
 	fast := "fast"
 	// volume is what Sync applies: the size and class asked for, and the
@@ -132,29 +134,36 @@ func TestBuildClusterSpecEnginePersistence(t *testing.T) {
 		}
 	}
 	ephemeral := healthyCluster(1, func(vc *valkeyv1alpha1.ValkeyCluster) { vc.Spec.Persistence = nil })
+	retained := healthyCluster(1, func(vc *valkeyv1alpha1.ValkeyCluster) {
+		vc.Spec.Persistence = &valkeyv1alpha1.PersistenceSpec{
+			Size:             resource.MustParse("20Gi"),
+			StorageClassName: &fast,
+			ReclaimPolicy:    valkeyv1alpha1.PersistenceReclaimPolicyRetain,
+		}
+	})
 	tests := []struct {
 		name    string
 		storage *corev1alpha1.Storage
 		live    *valkeyv1alpha1.ValkeyCluster
 		want    *valkeyv1alpha1.PersistenceSpec
 	}{
-		{name: "unset", want: volume("10Gi", nil)},
-		{name: "empty", storage: &corev1alpha1.Storage{}, want: volume("10Gi", nil)},
-		{name: "storage class only", storage: &corev1alpha1.Storage{StorageClass: &fast}, want: volume("10Gi", &fast)},
+		{name: "unset"},
+		{name: "empty", storage: &corev1alpha1.Storage{}},
+		{name: "storage class only", storage: &corev1alpha1.Storage{StorageClass: &fast}},
 		{name: "size set", storage: &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: &fast}, want: volume("20Gi", &fast)},
-		// Clusters of earlier releases kept their volumes on deletion.
-		{name: "unset on a cluster created with a volume", live: healthyCluster(1), want: volume("10Gi", nil)},
-		// valkey-operator cannot add persistence to an existing cluster.
-		{name: "unset on a cluster created without a volume", live: ephemeral},
-		{name: "empty on a cluster created without a volume", storage: &corev1alpha1.Storage{}, live: ephemeral},
-		{name: "storage class only on a cluster created without a volume", storage: &corev1alpha1.Storage{StorageClass: &fast}, live: ephemeral},
+		{name: "unset on a cluster without a volume", live: ephemeral},
 		// ValidateReferences rejects it; the operator would too.
 		{
-			name:    "size set on a cluster created without a volume",
+			name:    "size set on a cluster without a volume",
 			storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")},
 			live:    ephemeral,
 			want:    volume("10Gi", nil),
 		},
+		// Clusters of earlier releases kept their volumes on deletion.
+		{name: "size set on a cluster that retains its volumes", storage: &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: &fast}, live: retained, want: volume("20Gi", &fast)},
+		// ValidateReferences rejects removing the size; the cluster keeps its
+		// volumes rather than fail every Sync.
+		{name: "unset on a cluster with a volume", live: retained, want: volume("20Gi", &fast)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -185,7 +194,7 @@ func TestBuildClusterSpecExporterResources(t *testing.T) {
 		resources *corev1.ResourceRequirements
 		want      corev1.ResourceRequirements
 	}{
-		{name: "unset", want: resourceLimits("100m", "128Mi")},
+		{name: "unset", want: exporterResources},
 		{name: "empty", resources: &corev1.ResourceRequirements{}, want: corev1.ResourceRequirements{}},
 		{name: "set", resources: &custom, want: custom},
 	}
@@ -217,8 +226,8 @@ func TestBuildClusterSpecMaxMemory(t *testing.T) {
 		config    string
 		want      string // "" for no maxmemory
 	}{
-		{name: "default limit", want: "1610612736"},
-		{name: "limit set", resources: limits("1Gi"), want: "805306368"},
+		{name: "no resources"},
+		{name: "limit set", resources: limits("2Gi"), want: "1610612736"},
 		{name: "limit not divisible by four", resources: limits("1001"), want: "750"},
 		{name: "user maxmemory wins", resources: limits("1Gi"), config: `{"config":{"maxmemory":"100mb"}}`, want: "100mb"},
 		{
