@@ -486,7 +486,7 @@ spec:
                     required: true
                 disk:
                   fieldParams:
-                    defaultValue: 10
+                    helperText: Leave empty to keep the data in memory only. Persistence can only be set when the instance is created.
                     label: Disk
                     unit: Gi
                   path: spec.components.engine.storage.size
@@ -497,9 +497,8 @@ spec:
                     modes:
                       edit:
                         celExpressions:
-                          - celExpr: double(spec.components.engine.storage.size) >= double(original.spec.components.engine.storage.size)
-                            message: Disk size cannot be decreased
-                    required: true
+                          - celExpr: '!has(original.spec.components.engine.storage) || !has(original.spec.components.engine.storage.size) || (has(spec.components.engine.storage) && has(spec.components.engine.storage.size) && double(spec.components.engine.storage.size) >= double(original.spec.components.engine.storage.size))'
+                            message: Disk size cannot be decreased or removed
                 memory:
                   fieldParams:
                     defaultValue: 2
@@ -760,7 +759,7 @@ spec:
                     required: true
                 disk:
                   fieldParams:
-                    defaultValue: 10
+                    helperText: Leave empty to keep the data in memory only. Persistence can only be set when the instance is created.
                     label: Disk
                     unit: Gi
                   path: spec.components.engine.storage.size
@@ -771,9 +770,8 @@ spec:
                     modes:
                       edit:
                         celExpressions:
-                          - celExpr: double(spec.components.engine.storage.size) >= double(original.spec.components.engine.storage.size)
-                            message: Disk size cannot be decreased
-                    required: true
+                          - celExpr: '!has(original.spec.components.engine.storage) || !has(original.spec.components.engine.storage.size) || (has(spec.components.engine.storage) && has(spec.components.engine.storage.size) && double(spec.components.engine.storage.size) >= double(original.spec.components.engine.storage.size))'
+                            message: Disk size cannot be decreased or removed
                 memory:
                   fieldParams:
                     defaultValue: 2

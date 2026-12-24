@@ -81,6 +81,8 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 		in.Old != nil && maps.Equal(engineConfig(instance), engineConfig(in.Old)))
 	ratchet(validateResources(instance),
 		in.Old != nil && equality.Semantic.DeepEqual(componentsResources(instance), componentsResources(in.Old)))
+	ratchet(validateStorage(instance),
+		in.Old != nil && equality.Semantic.DeepEqual(instance.Spec.Components[common.ComponentEngine].Storage, in.Old.Spec.Components[common.ComponentEngine].Storage))
 
 	return controller.ValidationResult{Errors: errs, Warnings: warnings}
 }
@@ -140,6 +142,18 @@ func validateResources(in *corev1alpha1.Instance) field.ErrorList {
 	return errs
 }
 
+// validateStorage rejects a storage class without a size: without
+// storage.size the instance runs without persistence, so the class would be
+// ignored.
+func validateStorage(in *corev1alpha1.Instance) field.ErrorList {
+	storage := in.Spec.Components[common.ComponentEngine].Storage
+	if storage == nil || storage.StorageClass == nil || !storage.Size.IsZero() {
+		return nil
+	}
+	return field.ErrorList{field.Required(componentsPath.Key(common.ComponentEngine).Child("storage", "size"),
+		"storageClass needs a size: without storage.size the instance runs without persistence")}
+}
+
 // isEmptyResources reports whether resources sets no requests, no limits
 // and no claims: resources: {}.
 func isEmptyResources(resources *corev1.ResourceRequirements) bool {
@@ -178,21 +192,28 @@ func (p *Provider) ValidateReferences(c *controller.Context) (field.ErrorList, e
 	return append(errs, storageErrs...), nil
 }
 
-// validateStorageReferences rejects a storage size on an instance whose
-// ValkeyCluster runs without persistence: valkey-operator cannot add a
-// volume to an existing cluster, so every Sync would fail.
+// validateStorageReferences keeps persistence as the instance was created
+// with it: valkey-operator can neither add a volume to an existing cluster
+// nor remove one, so every Sync would fail.
 func validateStorageReferences(c *controller.Context) (field.ErrorList, error) {
-	engine := c.Instance().Spec.Components[common.ComponentEngine]
-	if engine.Storage == nil || engine.Storage.Size.IsZero() {
-		return nil, nil
-	}
-	ephemeral, err := ephemeralCluster(c)
-	if err != nil || !ephemeral {
+	live, err := liveCluster(c)
+	if err != nil || live == nil {
 		return nil, err
 	}
-	return field.ErrorList{field.Forbidden(componentsPath.Key(common.ComponentEngine).Child("storage", "size"),
-		"this instance was created without a persistent volume, and valkey-operator cannot add one to an existing cluster: "+
-			"to keep the data on a volume, recreate the instance with storage.size set")}, nil
+	engine := c.Instance().Spec.Components[common.ComponentEngine]
+	sized := engine.Storage != nil && !engine.Storage.Size.IsZero()
+	path := componentsPath.Key(common.ComponentEngine).Child("storage", "size")
+	switch {
+	case sized && live.Spec.Persistence == nil:
+		return field.ErrorList{field.Forbidden(path,
+			"this instance was created without persistence, and valkey-operator cannot add it to an existing cluster: "+
+				"to keep the data on a volume, recreate the instance with storage.size set")}, nil
+	case !sized && live.Spec.Persistence != nil:
+		return field.ErrorList{field.Required(path,
+			"this instance was created with persistence, and valkey-operator cannot remove it from an existing cluster: "+
+				"set storage.size, at least "+live.Spec.Persistence.Size.String())}, nil
+	}
+	return nil, nil
 }
 
 // validateNameHasNoDot mirrors the valkey-operator rule, from v0.9.0, that

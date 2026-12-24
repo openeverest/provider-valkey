@@ -69,7 +69,7 @@ Stateful workloads additionally report:
 
 | Capability | Status | Notes |
 |---|---|---|
-| Persistent storage | ✅ | Per-component `storage.size`; volumes are deleted with the `Instance` unless [retained](#data-retention) |
+| Persistent storage | ✅ | Opt-in, with the engine's `storage.size`; without it the data lives in memory only. Volumes are deleted with the `Instance` unless [retained](#data-retention) |
 | Storage expansion | ❌ | |
 | Backups (on demand) | ❌ | |
 | Backups (scheduled) | ❌ | |
@@ -164,30 +164,24 @@ kubectl get valkeycluster -A -o json | jq -r '.items[] | select((.spec.workloadT
 ```
 
 Upgrading to the provider release that aligns the defaults (spec 015) changes instances that
-left fields unset, and rolls their pods once:
+left fields unset:
 
 - **No `replicas`:** each shard gains a replica, which syncs before the operator rolls the
-  primary.
-- **No `resources`:** the Valkey server gets limits of 1 CPU and 2Gi, and the exporter of the
-  `monitoring` component 100m and 128Mi. Before upgrading, set the limits the instance
-  needs, or `resources: {}` to keep no limits.
-- **A memory limit and no `maxmemory`:** the dataset is capped at 75% of the limit (1.5Gi of
-  the default 2Gi), applied live without a restart. **Writes beyond the cap fail with an OOM
-  error**, instead of the kernel killing the pod. A dataset already above the cap keeps its
-  keys, but rejects writes until it shrinks; set `maxmemory`, a larger limit, or an
-  eviction policy before upgrading.
+  primary. The pods roll once.
 - **No `schedulingPolicy`:** the members of a shard prefer, rather than require, separate
-  nodes.
+  nodes. The pods roll once.
 - **`replicas: 0` set explicitly, with no storage:** the primary rolls with no replica to fail
   over to, and **its data is lost**. Add a replica first.
 - **A user certificate (`tls.certificateSecretName`) that lists the pod names** rather than a
   wildcard: the new replica's names are missing from it, and the `Instance` stops
   reconciling until the certificate covers them. Reissue it first. Certificates the
   provider or cert-manager issues are not affected.
-- **No storage size:** the instance keeps running without a persistent volume (see
-  [Usage](#usage)); only new instances get 10Gi.
-- **Volumes:** the volumes of every instance, including existing ones, are now deleted with
-  the `Instance`.
+- **A memory limit and no `maxmemory`:** the dataset is capped at 75% of the limit, applied
+  live without a restart. **Writes beyond the cap fail with an OOM error**, instead of the
+  kernel killing the pod. A dataset already above the cap keeps its keys, but rejects writes
+  until it shrinks; set `maxmemory`, a larger limit, or an eviction policy before upgrading.
+- **Unchanged:** resources and storage. An instance without `resources` still has no
+  requests or limits, and one without `storage.size` still runs without persistence.
 
 Upgrading to valkey-operator `0.10.x` rolls every Valkey pod once. **A shard with no
 replica and no persistent storage loses its data on that roll.** Before upgrading, check
@@ -276,26 +270,38 @@ Component names are defined by this provider — see [definition/provider.yaml](
 `spec.version` and `spec.topology` are optional; the provider defaults apply.
 More examples live in [examples/](examples/).
 
-A field the `Instance` leaves out gets the same value as the UI's create form pre-fills:
+A field the `Instance` leaves out gets a shape, never a capacity:
 
-| Field | Default |
+| Field | When left out |
 |---|---|
 | `spec.topology.type` | `replication` (but see below) |
 | `spec.topology.parameters.numShards` (`cluster`) | 3 |
 | `components.engine.replicas` (per shard) | 1 |
-| `components.engine.resources` | limits of 1 CPU and 2Gi; Kubernetes sets the requests to them |
-| `components.engine.storage.size` | 10Gi, deleted with the `Instance` |
+| `components.engine.resources` | no requests or limits |
+| `components.engine.storage` | no persistence: the data lives in memory only, in valkey-operator's ephemeral mode |
 | `components.engine.schedulingPolicy` | the members of each shard prefer separate nodes (a preferred pod anti-affinity on `kubernetes.io/hostname`), so a minimal instance also runs on a single-node cluster |
-| `components.monitoring.resources` | limits of 100m CPU and 128Mi |
+| `components.monitoring.resources` | the provider's constant limits of 100m CPU and 128Mi |
+
+The UI's create form and `everestctl` start from the default preset of the topology (see
+[Presets](#presets)), and write its sizing into the `Instance`.
 
 An `Instance` without `spec.topology` runs as `replication`. Until OpenEverest publishes a
 provider's default topology, `everestctl` and the UI pick the first topology by name, which
 is `cluster`: name the topology to get `replication` from them.
 
-A value replaces the default as a whole: `resources: {}` sets no requests and no limits,
-and `schedulingPolicy: {}` no placement constraints. `storage: {}` gets the default size.
-Engine `resources` other than `{}` must set `limits.memory`, since a Valkey server without a
-memory limit grows until its node runs out of memory, and no request may exceed its limit.
+**Persistence is opt-in.** Set `storage.size` when creating the instance to keep each node's
+data on a volume of that size; it can grow later. valkey-operator can neither add
+persistence to an existing cluster nor remove it, so the provider rejects setting
+`storage.size` on an instance created without it, and removing it from one created with it.
+A `storageClass` needs a size. Deleting an `Instance` deletes its volumes, and with them its
+data, unless it sets `storageReclaimPolicy: Retain` (see [Data retention](#data-retention)).
+Without persistence, a node that restarts with no replica to resync from comes back empty.
+
+A value replaces the provider's behaviour as a whole: `resources: {}` sets no requests and
+no limits, and `schedulingPolicy: {}` no placement constraints. Engine `resources` other
+than `{}` must set `limits.memory`, since a Valkey server without a memory limit grows until
+its node runs out of memory, and no request may exceed its limit.
+
 With a memory limit, the provider caps the dataset at 75% of it, rounded down to bytes,
 unless the engine's `config` sets `maxmemory`: the rest is headroom for the forks of
 background saves and full syncs, and for buffers, as ElastiCache reserves 25% by default.
@@ -303,15 +309,8 @@ This is tuning derived from the limit, not a default of a field: change the limi
 `maxmemory`, to change it. Without a memory limit, nothing is capped. `maxmemory-policy`
 keeps Valkey's `noeviction`, so writes beyond the cap fail with an OOM error, while reads
 and deletes still work. For a cache, set `maxmemory-policy: allkeys-lru` in the engine's
-`config` to evict the least recently used keys instead. The exporter that a monitoring destination runs without the `monitoring` component
-has no requests or limits.
-
-Deleting an `Instance` deletes its volumes, and with them its data.
-
-An instance created without a storage size before 10Gi became the default keeps running
-without a persistent volume, because valkey-operator cannot add one to an existing cluster.
-The provider rejects setting `storage.size` on it; to keep its data on a volume, recreate
-it with `storage.size` set.
+`config` to evict the least recently used keys instead. The exporter that a monitoring
+destination runs without the `monitoring` component has no requests or limits.
 
 Watch it come up and read the connection details:
 
@@ -377,9 +376,9 @@ What the provider cannot know:
 
 A shard elects a replica when its primary is lost only while a majority of the primaries that
 serve hash slots is reachable. A `replication` instance has a single primary, so it never
-has that majority. With persistent storage, the default, valkey-operator does not promote
-the replica by itself either, because a lost primary may still hold writes its replica never
-received. The `Instance` then reports `AwaitingManualTakeover`, clients cannot write to the
+has that majority. With persistent storage (`storage.size`), valkey-operator does not
+promote the replica by itself either, because a lost primary may still hold writes its
+replica never received. The `Instance` then reports `AwaitingManualTakeover`, clients cannot write to the
 shard, and it recovers on its own if the primary comes back.
 
 To promote the replica instead, accepting the loss of the writes it has not received:
@@ -454,19 +453,25 @@ bundle (`9.0`):
 
 | Preset | Topology | Shape |
 |---|---|---|
-| `valkey-dev` | `replication` | The defaults: primary + 1 replica, 1 CPU / 2Gi, 10Gi disk |
+| `valkey-dev` | `replication`, **default** | Primary + 1 replica, 1 CPU / 2Gi, in memory only |
+| `valkey-dev-cluster` | `cluster`, **default** | 3 shards × (primary + 1 replica), 1 CPU / 2Gi, in memory only |
+| `valkey-persistent` | `replication` | Primary + 1 replica, 1 CPU / 2Gi, 10Gi disk |
 | `valkey-prod-replication` | `replication` | Primary + 2 replicas, 2 CPU / 4Gi, 25Gi disk |
 | `valkey-prod-cluster` | `cluster` | 3 shards × (primary + 1 replica), 2 CPU / 4Gi, 25Gi disk |
 
+A preset labelled `openeverest.io/default-preset: "true"` is the one the UI's create form
+and `everestctl` start from for its topology; the chart marks one per topology.
+
 Change, add or disable them under `presets` in
 [charts/provider-valkey/values.yaml](charts/provider-valkey/values.yaml). Each entry has a
-`name` (prefixed with `provider.shortName`), `enabled`, and the Instance `spec` it
-creates. The chart sets `spec.providerRef`. Presets are cluster-scoped, so they must not
+`name` (prefixed with `provider.shortName`), `enabled`, optional `labels`, and the
+Instance `spec` it creates. Keep at most one default preset per topology. The chart sets `spec.providerRef`. Presets are cluster-scoped, so they must not
 reference namespaced objects such as Secrets. For example, to install only `valkey-dev`:
 
 ```bash
 helm upgrade provider-valkey <chart> -n <namespace> \
-  --set presets[1].enabled=false --set presets[2].enabled=false
+  --set presets[1].enabled=false --set presets[2].enabled=false \
+  --set presets[3].enabled=false --set presets[4].enabled=false
 ```
 
 Users create their own namespaced `InstancePreset`s; the provider no longer ships those.

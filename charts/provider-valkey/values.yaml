@@ -121,12 +121,50 @@ openeverest:
     # argocd.argoproj.io/sync-wave: "-1"
 
 # -- ClusterInstancePresets the chart installs, offered in the UI's create
-# wizard. Each preset has a 'name', 'enabled' and a 'spec': the Instance spec
-# it creates, without providerRef, which the chart sets to provider.name.
-# The resource is named '<provider.shortName>-<name>'. Presets are cluster-scoped,
-# so they must not reference namespaced objects such as Secrets.
+# wizard. Each preset has a 'name', 'enabled', optional 'labels' and a 'spec':
+# the Instance spec it creates, without providerRef, which the chart sets to
+# provider.name. The resource is named '<provider.shortName>-<name>'. Presets
+# are cluster-scoped, so they must not reference namespaced objects such as
+# Secrets. The label openeverest.io/default-preset: "true" makes a preset the
+# one the CLI and the UI pick for its topology: at most one per topology.
 presets:
     - name: dev
+      enabled: true
+      labels:
+        openeverest.io/default-preset: "true"
+      spec:
+        version: "9.0"
+        topology:
+          type: replication
+        components:
+          engine:
+            # A primary with one read replica, in memory only: set
+            # storage.size for persistence.
+            replicas: 1
+            resources:
+              limits:
+                cpu: "1"
+                memory: 2Gi
+    - name: dev-cluster
+      enabled: true
+      labels:
+        openeverest.io/default-preset: "true"
+      spec:
+        version: "9.0"
+        topology:
+          type: cluster
+          parameters:
+            numShards: 3
+        components:
+          engine:
+            # Replicas per shard, in memory only: set storage.size for
+            # persistence.
+            replicas: 1
+            resources:
+              limits:
+                cpu: "1"
+                memory: 2Gi
+    - name: persistent
       enabled: true
       spec:
         version: "9.0"
@@ -134,8 +172,7 @@ presets:
           type: replication
         components:
           engine:
-            # The provider's defaults, written out: a primary with one read
-            # replica.
+            # A primary with one read replica, each on a 10Gi volume.
             replicas: 1
             resources:
               limits:

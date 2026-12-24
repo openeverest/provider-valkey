@@ -24,7 +24,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"sigs.k8s.io/yaml"
 
@@ -94,10 +93,14 @@ func assertQuantity(t *testing.T, want resource.Quantity, form map[string]string
 	}
 }
 
-// The values a field the Instance leaves out gets are the same in the Go
-// fallbacks, the defaults: blocks of the topologies and the create form, and
-// the parameter schema (spec 015, §4.13).
-func TestGoFallbacksMatchTopologyDefaults(t *testing.T) {
+// One value per field (spec 015): the shape an Instance that leaves it out
+// gets is the same in the Go fallbacks, the defaults: blocks and the default
+// preset of each topology, and the create form pre-fills the default preset,
+// capacity included. Capacity has no default: the defaults: blocks carry the
+// shape only, and the form does not pre-fill a disk, since persistence is
+// opt-in. The exporter's form pre-fill is its documented constant.
+func TestShapeDefaultsMatchTopologiesAndPresets(t *testing.T) {
+	presets := defaultPresets(t)
 	topologies := []string{common.TopologyCluster, common.TopologyReplication}
 	for _, name := range topologies {
 		t.Run(name, func(t *testing.T) {
@@ -116,43 +119,41 @@ func TestGoFallbacksMatchTopologyDefaults(t *testing.T) {
 			}
 			require.NoError(t, yaml.Unmarshal(data, &strict))
 			for component, c := range strict.Config.Components {
+				if len(c.Defaults) == 0 {
+					continue
+				}
 				var spec corev1alpha1.ComponentSpec
 				require.NoError(t, yaml.UnmarshalStrict(c.Defaults, &spec), "%s defaults", component)
 			}
 
+			// The shape, and nothing else.
 			engine := def.Config.Components[common.ComponentEngine].Defaults
 			require.NotNil(t, engine, "engine defaults")
-			require.NotNil(t, engine.Replicas)
-			assert.Equal(t, defaultReplicasPerShard, *engine.Replicas)
-			require.NotNil(t, engine.Resources)
-			assert.True(t, equality.Semantic.DeepEqual(defaultEngineResources, *engine.Resources),
-				"engine resources = %+v, want %+v", *engine.Resources, defaultEngineResources)
-			require.NotNil(t, engine.Storage)
-			assert.Zero(t, defaultEngineStorage.Cmp(engine.Storage.Size), "engine storage = %s", engine.Storage.Size.String())
-			assert.Nil(t, engine.Storage.StorageClass, "storageClass is never defaulted")
-			require.NotNil(t, engine.SchedulingPolicy)
-			assert.True(t, equality.Semantic.DeepEqual(defaultSchedulingPolicy(), engine.SchedulingPolicy),
-				"engine schedulingPolicy = %+v, want %+v", engine.SchedulingPolicy, defaultSchedulingPolicy())
+			assert.Equal(t, corev1alpha1.ComponentSpec{Replicas: new(defaultReplicasPerShard)}, *engine, "engine defaults carry the shape only")
+			assert.Nil(t, def.Config.Components[common.ComponentMonitoring].Defaults, "monitoring has no defaults")
 
-			monitoring := def.Config.Components[common.ComponentMonitoring].Defaults
-			require.NotNil(t, monitoring, "monitoring defaults")
-			require.NotNil(t, monitoring.Resources)
-			assert.True(t, equality.Semantic.DeepEqual(defaultExporterResources, *monitoring.Resources),
-				"monitoring resources = %+v, want %+v", *monitoring.Resources, defaultExporterResources)
+			// The default preset has the same shape, and no storage.
+			preset := presets[name].Spec.Components[common.ComponentEngine]
+			require.NotNil(t, preset.Replicas)
+			assert.Equal(t, defaultReplicasPerShard, *preset.Replicas)
+			assert.Nil(t, preset.Storage, "persistence is opt-in, so the default preset has none")
+			require.NotNil(t, preset.Resources, "the default preset sizes the engine")
+			if name == common.TopologyCluster {
+				assert.Equal(t, int32(defaultClusterShards), resolveShards(presets[name]))
+			}
 
-			// Limits only: Kubernetes sets the requests to them.
-			assert.Empty(t, engine.Resources.Requests)
-			assert.Empty(t, monitoring.Resources.Requests)
+			// The form pre-fills the default preset: limits only.
 			form := formDefaults(t, def.UI)
 			for path := range form {
-				assert.NotContains(t, path, ".resources.requests.", "the form defaults limits only")
+				assert.NotContains(t, path, ".resources.requests.", "the form pre-fills limits only")
 			}
-			assert.Equal(t, strconv.Itoa(int(defaultReplicasPerShard)), form["spec.components.engine.replicas"])
-			assertQuantity(t, defaultEngineResources.Limits[corev1.ResourceCPU], form, "spec.components.engine.resources.limits.cpu")
-			assertQuantity(t, defaultEngineResources.Limits[corev1.ResourceMemory], form, "spec.components.engine.resources.limits.memory")
-			assertQuantity(t, defaultEngineStorage, form, "spec.components.engine.storage.size")
-			assertQuantity(t, defaultExporterResources.Limits[corev1.ResourceCPU], form, "spec.components.monitoring.resources.limits.cpu")
-			assertQuantity(t, defaultExporterResources.Limits[corev1.ResourceMemory], form, "spec.components.monitoring.resources.limits.memory")
+			assert.Empty(t, preset.Resources.Requests)
+			assert.Equal(t, strconv.Itoa(int(*preset.Replicas)), form["spec.components.engine.replicas"])
+			assertQuantity(t, preset.Resources.Limits[corev1.ResourceCPU], form, "spec.components.engine.resources.limits.cpu")
+			assertQuantity(t, preset.Resources.Limits[corev1.ResourceMemory], form, "spec.components.engine.resources.limits.memory")
+			assert.NotContains(t, form, "spec.components.engine.storage.size", "persistence is opt-in, so the form pre-fills no disk")
+			assertQuantity(t, exporterResources.Limits[corev1.ResourceCPU], form, "spec.components.monitoring.resources.limits.cpu")
+			assertQuantity(t, exporterResources.Limits[corev1.ResourceMemory], form, "spec.components.monitoring.resources.limits.memory")
 			if name == common.TopologyCluster {
 				assert.Equal(t, strconv.Itoa(defaultClusterShards), form["spec.topology.parameters.numShards"])
 			} else {

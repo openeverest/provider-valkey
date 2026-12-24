@@ -79,8 +79,8 @@ func engineResources(resources *corev1.ResourceRequirements) func(*corev1alpha1.
 	return component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Resources = resources })
 }
 
-// exporterResources adds the monitoring component with the resources.
-func exporterResources(resources *corev1.ResourceRequirements) func(*corev1alpha1.Instance) {
+// withExporterResources adds the monitoring component with the resources.
+func withExporterResources(resources *corev1.ResourceRequirements) func(*corev1alpha1.Instance) {
 	return func(in *corev1alpha1.Instance) {
 		in.Spec.Components[common.ComponentMonitoring] = corev1alpha1.ComponentSpec{
 			Type:      common.ComponentTypeExporter,
@@ -94,8 +94,8 @@ func resourceList(name corev1.ResourceName, quantity string) corev1.ResourceList
 	return corev1.ResourceList{name: resource.MustParse(quantity)}
 }
 
-// A storage size cannot be added to an instance whose ValkeyCluster runs
-// without persistence: valkey-operator cannot add a volume to it.
+// Persistence stays as the instance was created: valkey-operator can
+// neither add a volume to an existing cluster nor remove one.
 func TestValidateStorageReferences(t *testing.T) {
 	ephemeral := healthyCluster(1, func(vc *valkeyv1alpha1.ValkeyCluster) { vc.Spec.Persistence = nil })
 	tests := []struct {
@@ -105,6 +105,7 @@ func TestValidateStorageReferences(t *testing.T) {
 		want    []string
 	}{
 		{name: "size on a new instance", storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")}},
+		{name: "no size on a new instance"},
 		{name: "size on a cluster with a volume", storage: &corev1alpha1.Storage{Size: resource.MustParse("20Gi")}, live: healthyCluster(1)},
 		{name: "no size on a cluster without a volume", live: ephemeral},
 		{name: "empty storage on a cluster without a volume", storage: &corev1alpha1.Storage{}, live: ephemeral},
@@ -112,6 +113,13 @@ func TestValidateStorageReferences(t *testing.T) {
 			name:    "size on a cluster without a volume",
 			storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")},
 			live:    ephemeral,
+			want:    []string{"spec.components[engine].storage.size"},
+		},
+		{name: "no size on a cluster with a volume", live: healthyCluster(1), want: []string{"spec.components[engine].storage.size"}},
+		{
+			name:    "empty storage on a cluster with a volume",
+			storage: &corev1alpha1.Storage{},
+			live:    healthyCluster(1),
 			want:    []string{"spec.components[engine].storage.size"},
 		},
 	}
@@ -548,6 +556,27 @@ func TestValidate(t *testing.T) {
 		},
 		{name: "empty engine resources", fixture: replicationFixture, mutate: engineResources(&corev1.ResourceRequirements{})},
 		{
+			name: "no storage runs in memory", fixture: replicationFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil }),
+		},
+		{
+			name: "storage class without a size", fixture: replicationFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Storage = &corev1alpha1.Storage{StorageClass: new("fast")}
+			}),
+			want: []string{"spec.components[engine].storage.size"},
+		},
+		{
+			name: "reconciling a stored storage class without a size warns", fixture: replicationFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+					c.Storage = &corev1alpha1.Storage{StorageClass: new("fast")}
+				})(in)
+				in.ResourceVersion = "1"
+			},
+			warns: true,
+		},
+		{
 			name: "engine memory limit", fixture: replicationFixture,
 			mutate: engineResources(&corev1.ResourceRequirements{Limits: resourceList("memory", "1Gi")}),
 		},
@@ -571,11 +600,11 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name: "exporter without a memory limit", fixture: replicationFixture,
-			mutate: exporterResources(&corev1.ResourceRequirements{Limits: resourceList("cpu", "100m")}),
+			mutate: withExporterResources(&corev1.ResourceRequirements{Limits: resourceList("cpu", "100m")}),
 		},
 		{
 			name: "exporter request above its limit", fixture: replicationFixture,
-			mutate: exporterResources(&corev1.ResourceRequirements{
+			mutate: withExporterResources(&corev1.ResourceRequirements{
 				Requests: resourceList("cpu", "200m"),
 				Limits:   resourceList("cpu", "100m"),
 			}),

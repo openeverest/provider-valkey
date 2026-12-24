@@ -1,11 +1,13 @@
 # The chart installs a ClusterInstancePreset per preset in its values, with
-# providerRef set from provider.name.
+# providerRef set from provider.name, and marks one default preset per
+# topology.
 apiVersion: core.openeverest.io/v1alpha1
 kind: ClusterInstancePreset
 metadata:
   name: valkey-dev
   labels:
     app.kubernetes.io/component: preset
+    openeverest.io/default-preset: "true"
 spec:
   providerRef:
     name: valkey
@@ -49,3 +51,30 @@ spec:
   components:
     engine:
       replicas: 1
+---
+apiVersion: core.openeverest.io/v1alpha1
+kind: ClusterInstancePreset
+metadata:
+  name: valkey-dev-cluster
+  labels:
+    app.kubernetes.io/component: preset
+    openeverest.io/default-preset: "true"
+spec:
+  providerRef:
+    name: valkey
+  topology:
+    type: cluster
+---
+apiVersion: core.openeverest.io/v1alpha1
+kind: ClusterInstancePreset
+metadata:
+  name: valkey-persistent
+  labels:
+    app.kubernetes.io/component: preset
+spec:
+  providerRef:
+    name: valkey
+  components:
+    engine:
+      storage:
+        size: 10Gi

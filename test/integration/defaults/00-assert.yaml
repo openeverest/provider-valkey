@@ -1,8 +1,8 @@
 # One shard for replication, and for an Instance without a topology, and 3
-# for cluster: each a primary and one replica, limited to 1 CPU and 2Gi, on a
-# 10Gi volume deleted with the Instance, the members of a shard preferring
-# separate nodes, and the dataset capped at 75% of the memory limit. Without the monitoring component or a monitoring
-# destination, no exporter runs.
+# for cluster: each a primary and one replica, the members of a shard
+# preferring separate nodes. Capacity has no default: no requests or limits,
+# so no maxmemory, and no persistence, the operator's ephemeral mode. Without
+# the monitoring component or a monitoring destination, no exporter runs.
 apiVersion: valkey.io/v1alpha1
 kind: ValkeyCluster
 metadata:
@@ -10,18 +10,10 @@ metadata:
 spec:
   shards: 1
   replicasPerShard: 1
-  resources:
-    limits:
-      cpu: "1"
-      memory: 2Gi
-    (requests == null): true
-  # 75% of the memory limit; maxmemory-policy keeps Valkey's noeviction.
-  config:
-    maxmemory: "1610612736"
-  persistence:
-    size: 10Gi
-    reclaimPolicy: Delete
-    (storageClassName == null): true
+  (resources.limits == null): true
+  (resources.requests == null): true
+  (persistence == null): true
+  (config.maxmemory == null): true
   scheduling:
     affinity:
       podAntiAffinity:
@@ -46,18 +38,10 @@ metadata:
 spec:
   shards: 3
   replicasPerShard: 1
-  resources:
-    limits:
-      cpu: "1"
-      memory: 2Gi
-    (requests == null): true
-  # 75% of the memory limit; maxmemory-policy keeps Valkey's noeviction.
-  config:
-    maxmemory: "1610612736"
-  persistence:
-    size: 10Gi
-    reclaimPolicy: Delete
-    (storageClassName == null): true
+  (resources.limits == null): true
+  (resources.requests == null): true
+  (persistence == null): true
+  (config.maxmemory == null): true
   scheduling:
     affinity:
       podAntiAffinity:
@@ -82,18 +66,10 @@ metadata:
 spec:
   shards: 1
   replicasPerShard: 1
-  resources:
-    limits:
-      cpu: "1"
-      memory: 2Gi
-    (requests == null): true
-  # 75% of the memory limit; maxmemory-policy keeps Valkey's noeviction.
-  config:
-    maxmemory: "1610612736"
-  persistence:
-    size: 10Gi
-    reclaimPolicy: Delete
-    (storageClassName == null): true
+  (resources.limits == null): true
+  (resources.requests == null): true
+  (persistence == null): true
+  (config.maxmemory == null): true
   scheduling:
     affinity:
       podAntiAffinity:

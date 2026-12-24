@@ -34,10 +34,11 @@ import (
 	"github.com/openeverest/provider-valkey/internal/common"
 )
 
-// The values a field the Instance leaves out gets (spec 015, §4.13). They
-// are frozen from OpenEverest v2.0.0 GA until the provider declares them as
-// defaults, and must match the defaults: blocks and the form's defaultValues
-// in definition/topologies, which TestGoFallbacksMatchTopologyDefaults checks.
+// The shape an Instance that leaves it out gets (spec 015). Capacity is never
+// defaulted: without resources the Valkey server has no requests or limits,
+// and without storage.size it runs without persistence. These must match the
+// defaults: blocks in definition/topologies and the default presets, which
+// TestShapeDefaultsMatchTopologiesAndPresets checks.
 const (
 	// defaultClusterShards is used for the cluster topology when the user does
 	// not specify a shard count.
@@ -56,17 +57,10 @@ const (
 	headlessServicePrefix = "valkey-"
 )
 
-var (
-	// defaultEngineResources are the limits of a Valkey server when the
-	// engine does not set resources. Kubernetes sets the requests to them.
-	defaultEngineResources = resourceLimits("1", "2Gi")
-	// defaultEngineStorage is the volume size of a Valkey node when the
-	// engine does not set storage.size.
-	defaultEngineStorage = resource.MustParse("10Gi")
-	// defaultExporterResources are the limits of the exporter sidecar when
-	// the monitoring component does not set resources.
-	defaultExporterResources = resourceLimits("100m", "128Mi")
-)
+// exporterResources are the limits of the exporter sidecar when the
+// monitoring component does not set resources: a documented provider
+// constant, as the exporter's needs do not depend on the workload.
+var exporterResources = resourceLimits("100m", "128Mi")
 
 // resourceLimits returns limits of cpu and memory, and no requests.
 func resourceLimits(cpu, memory string) corev1.ResourceRequirements {
@@ -91,7 +85,11 @@ func buildClusterSpec(c *controller.Context) (valkeyv1alpha1.ValkeyClusterSpec, 
 	}
 	spec.Image = image
 
-	spec.Resources = componentResources(engine, defaultEngineResources)
+	// Without resources, or with resources: {}, the server has no requests
+	// or limits.
+	if engine.Resources != nil {
+		spec.Resources = *engine.Resources.DeepCopy()
+	}
 
 	tls := tlsParameters(c.Instance())
 	spec.Scheduling = buildScheduling(c.Name(), engine.SchedulingPolicy)
@@ -312,15 +310,15 @@ func buildExporterSpec(c *controller.Context) (valkeyv1alpha1.ExporterSpec, erro
 	// A monitoring destination runs the exporter without the component, and
 	// so without a value to default: the operator's, no requests or limits.
 	if hasComponent {
-		exporter.Resources = componentResources(monitoring, defaultExporterResources)
+		exporter.Resources = componentResources(monitoring, exporterResources)
 	}
 
 	return exporter, nil
 }
 
 // componentResources returns the resources of a component, or fallback when
-// it does not set them. resources is defaultable: an empty object is a value,
-// no requests and no limits, that the fallback never fills in.
+// it does not set them. An empty object is a value, no requests and no
+// limits, that the fallback never fills in.
 func componentResources(component corev1alpha1.ComponentSpec, fallback corev1.ResourceRequirements) corev1.ResourceRequirements {
 	if component.Resources != nil {
 		return *component.Resources.DeepCopy()
@@ -328,44 +326,31 @@ func componentResources(component corev1alpha1.ComponentSpec, fallback corev1.Re
 	return *fallback.DeepCopy()
 }
 
-// enginePersistence returns the volume of every Valkey node: the engine's
-// storage, of defaultEngineStorage when it sets no size, storage: {}
-// included. The volumes go with the Instance: under ReclaimPolicy Delete,
-// valkey-operator deletes a node's volume with the node, on a scale-in or
-// with the cluster. Its default, Retain, would leave them behind, and a new
-// Instance of the same name would adopt their data.
+// enginePersistence returns the volume of every Valkey node: with
+// storage.size, persistence of that size; without it, none, so the cluster
+// runs in valkey-operator's ephemeral mode and keeps its data only in memory.
+// The volumes go with the Instance unless its storageReclaimPolicy is
+// Retain: under ReclaimPolicy Delete, valkey-operator deletes a node's volume
+// with the node, on a scale-in or with the cluster.
 //
-// A ValkeyCluster created before that default, from an engine without a
-// storage size, runs without persistence, which valkey-operator cannot add
-// to an existing cluster; it keeps running without, and ValidateReferences
-// rejects a storage size on it (see ephemeralCluster).
+// valkey-operator can neither add persistence to an existing cluster nor
+// remove it, which ValidateReferences rejects. Should an Instance lose its
+// size anyway, its cluster keeps the volumes it has.
 func enginePersistence(c *controller.Context, engine corev1alpha1.ComponentSpec) (*valkeyv1alpha1.PersistenceSpec, error) {
-	persistence := &valkeyv1alpha1.PersistenceSpec{
-		Size:          defaultEngineStorage.DeepCopy(),
-		ReclaimPolicy: storageReclaimPolicy(c.Instance()),
+	if engine.Storage != nil && !engine.Storage.Size.IsZero() {
+		return &valkeyv1alpha1.PersistenceSpec{
+			Size:             engine.Storage.Size,
+			StorageClassName: engine.Storage.StorageClass,
+			ReclaimPolicy:    storageReclaimPolicy(c.Instance()),
+		}, nil
 	}
-	if engine.Storage != nil {
-		persistence.StorageClassName = engine.Storage.StorageClass
-		if !engine.Storage.Size.IsZero() {
-			persistence.Size = engine.Storage.Size
-			return persistence, nil
-		}
-	}
-	ephemeral, err := ephemeralCluster(c)
-	if err != nil || ephemeral {
+	live, err := liveCluster(c)
+	if err != nil || live == nil || live.Spec.Persistence == nil {
 		return nil, err
 	}
+	persistence := live.Spec.Persistence.DeepCopy()
+	persistence.ReclaimPolicy = storageReclaimPolicy(c.Instance())
 	return persistence, nil
-}
-
-// ephemeralCluster reports whether the Instance's ValkeyCluster exists and
-// runs without persistence.
-func ephemeralCluster(c *controller.Context) (bool, error) {
-	live, err := liveCluster(c)
-	if err != nil {
-		return false, err
-	}
-	return live != nil && live.Spec.Persistence == nil, nil
 }
 
 // resolveEngineImage resolves the Valkey server image from the user override,
