@@ -16,7 +16,11 @@ config:
       # Go fallbacks in internal/provider/valkeycluster.go and the form's
       # defaultValues below (TestGoFallbacksMatchTopologyDefaults). Frozen
       # from OpenEverest v2.0.0 GA until the provider declares them.
-      # Limits only: Kubernetes sets the requests to them.
+      # Limits only: Kubernetes sets the requests to them. Not a default but
+      # tuning Sync derives from the limit: with a memory limit and no
+      # maxmemory in the engine's config, Sync sets maxmemory to 75% of the
+      # limit, leaving headroom for forks and buffers; maxmemory-policy
+      # keeps Valkey's noeviction.
       defaults:
         replicas: 1
         resources:

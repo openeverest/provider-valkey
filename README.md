@@ -169,10 +169,13 @@ left fields unset, and rolls their pods once:
 - **No `replicas`:** each shard gains a replica, which syncs before the operator rolls the
   primary.
 - **No `resources`:** the Valkey server gets limits of 1 CPU and 2Gi, and the exporter of the
-  `monitoring` component 100m and 128Mi. **A dataset larger than 2Gi, with its replication or
-  snapshot overhead, gets the pod OOMKilled**: the new replica then never finishes its sync,
-  and the cluster stays degraded. Before upgrading, set the limits the instance needs, or
-  `resources: {}` to keep no limits.
+  `monitoring` component 100m and 128Mi. Before upgrading, set the limits the instance
+  needs, or `resources: {}` to keep no limits.
+- **A memory limit and no `maxmemory`:** the dataset is capped at 75% of the limit (1.5Gi of
+  the default 2Gi), applied live without a restart. **Writes beyond the cap fail with an OOM
+  error**, instead of the kernel killing the pod. A dataset already above the cap keeps its
+  keys, but rejects writes until it shrinks; set `maxmemory`, a larger limit, or an
+  eviction policy before upgrading.
 - **No `schedulingPolicy`:** the members of a shard prefer, rather than require, separate
   nodes.
 - **`replicas: 0` set explicitly, with no storage:** the primary rolls with no replica to fail
@@ -293,10 +296,14 @@ A value replaces the default as a whole: `resources: {}` sets no requests and no
 and `schedulingPolicy: {}` no placement constraints. `storage: {}` gets the default size.
 Engine `resources` other than `{}` must set `limits.memory`, since a Valkey server without a
 memory limit grows until its node runs out of memory, and no request may exceed its limit.
-Neither the provider nor valkey-operator sets `maxmemory`: with a memory limit, set
-`maxmemory` in the engine's `config` below it, leaving headroom for the fork of background
-saves, or a growing dataset gets the pod OOMKilled instead of evicting keys or rejecting
-writes. The exporter that a monitoring destination runs without the `monitoring` component
+With a memory limit, the provider caps the dataset at 75% of it, rounded down to bytes,
+unless the engine's `config` sets `maxmemory`: the rest is headroom for the forks of
+background saves and full syncs, and for buffers, as ElastiCache reserves 25% by default.
+This is tuning derived from the limit, not a default of a field: change the limit, or set
+`maxmemory`, to change it. Without a memory limit, nothing is capped. `maxmemory-policy`
+keeps Valkey's `noeviction`, so writes beyond the cap fail with an OOM error, while reads
+and deletes still work. For a cache, set `maxmemory-policy: allkeys-lru` in the engine's
+`config` to evict the least recently used keys instead. The exporter that a monitoring destination runs without the `monitoring` component
 has no requests or limits.
 
 Deleting an `Instance` deletes its volumes, and with them its data.

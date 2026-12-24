@@ -204,6 +204,63 @@ func TestBuildClusterSpecExporterResources(t *testing.T) {
 	}
 }
 
+// The dataset is capped at 75% of the server's memory limit, rounded down to
+// bytes, unless the user sets maxmemory; without a memory limit it is not
+// capped. maxmemory-policy keeps Valkey's default.
+func TestBuildClusterSpecMaxMemory(t *testing.T) {
+	limits := func(memory string) *corev1.ResourceRequirements {
+		return &corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse(memory)}}
+	}
+	tests := []struct {
+		name      string
+		resources *corev1.ResourceRequirements
+		config    string
+		want      string // "" for no maxmemory
+	}{
+		{name: "default limit", want: "1610612736"},
+		{name: "limit set", resources: limits("1Gi"), want: "805306368"},
+		{name: "limit not divisible by four", resources: limits("1001"), want: "750"},
+		{name: "user maxmemory wins", resources: limits("1Gi"), config: `{"config":{"maxmemory":"100mb"}}`, want: "100mb"},
+		{
+			name: "other user config is kept", resources: limits("1Gi"),
+			config: `{"config":{"maxmemory-policy":"allkeys-lru"}}`, want: "805306368",
+		},
+		{name: "empty resources", resources: &corev1.ResourceRequirements{}},
+		{
+			name: "requests only",
+			resources: &corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("1Gi")}},
+		},
+		{
+			name:      "CPU limit only",
+			resources: &corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in := newTestInstance(`{"tls":{"mode":"disabled"}}`, false)
+			engine := in.Spec.Components[common.ComponentEngine]
+			engine.Resources = tt.resources
+			if tt.config != "" {
+				engine.Parameters = &runtime.RawExtension{Raw: []byte(tt.config)}
+			}
+			in.Spec.Components[common.ComponentEngine] = engine
+			c, _ := newTestContext(t, in, interceptor.Funcs{})
+
+			spec, err := buildClusterSpec(c)
+			require.NoError(t, err)
+			got, set := spec.Config["maxmemory"]
+			if tt.want == "" {
+				assert.False(t, set, "maxmemory = %q, want unset", got)
+			} else {
+				assert.Equal(t, tt.want, got)
+			}
+			if tt.config == "" {
+				assert.NotContains(t, spec.Config, "maxmemory-policy", "the policy keeps Valkey's default")
+			}
+		})
+	}
+}
+
 func TestBuildClusterSpecDefaultUser(t *testing.T) {
 	c, _ := newTestContext(t, newTestInstance("", false), interceptor.Funcs{})
 
