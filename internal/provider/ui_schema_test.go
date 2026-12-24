@@ -72,8 +72,8 @@ var resourceField = regexp.MustCompile(`^spec\.components\.(\w+)\.(?:resources\.
 // API as a string it accepts. The engine's CPU is in cores, its memory and
 // disk in Gi; the exporter sidecar's CPU is in millicores and its memory in
 // Mi. The pre-fill and the smallest value a field offers must be valid
-// quantities. The disk has no pre-fill: persistence is opt-in. None of them
-// is required.
+// quantities. The disk has no pre-fill: persistence is opt-in. Only the
+// exporter's are required.
 func TestUIResourceFieldsAreQuantities(t *testing.T) {
 	units := map[string]map[string]string{
 		common.ComponentEngine:     {"cpu": "", "memory": "Gi", "size": "Gi"},
@@ -108,19 +108,15 @@ func TestUIResourceFieldsAreQuantities(t *testing.T) {
 			assert.Equal(t, label, params["unitLabel"], path)
 		}
 
-		// Absent resources mean no limits (the exporter's: its constant
-		// limits) and an absent disk no persistence, so the form requires
-		// none of them: a required one would also keep it from editing an
-		// Instance that leaves the field out.
-		rules := []any{validation}
-		if modes, ok := validation["modes"].(map[string]any); ok {
-			for _, mode := range modes {
-				rules = append(rules, mode)
-			}
-		}
-		for _, rule := range rules {
-			r, _ := rule.(map[string]any)
-			assert.NotEqual(t, true, r["required"], "%s may be absent, so the form must not require it", path)
+		// Absent engine resources mean no limits and an absent disk no
+		// persistence, so the form requires none of them: a required one
+		// would also keep it from editing an Instance that leaves the field
+		// out. The exporter's limits are the exception: they are what makes
+		// switching the metrics toggle on add the monitoring component.
+		if component == common.ComponentMonitoring {
+			assert.Equal(t, true, validation["required"], "%s carries the metrics toggle", path)
+		} else {
+			assertNotRequired(t, validation, path)
 		}
 
 		values := []any{validation["min"]}
@@ -141,6 +137,37 @@ func TestUIResourceFieldsAreQuantities(t *testing.T) {
 	// CPU, memory and disk of the engine and CPU and memory of the exporter,
 	// in both topologies.
 	assert.Equal(t, 10, checked)
+}
+
+// assertNotRequired checks that a field whose absence is documented is not
+// required by the form, in any mode.
+func assertNotRequired(t *testing.T, validation map[string]any, path string) {
+	t.Helper()
+	rules := []any{validation}
+	if modes, ok := validation["modes"].(map[string]any); ok {
+		for _, mode := range modes {
+			rules = append(rules, mode)
+		}
+	}
+	for _, rule := range rules {
+		r, _ := rule.(map[string]any)
+		assert.NotEqual(t, true, r["required"], "%s may be absent, so the form must not require it", path)
+	}
+}
+
+// The storage class may be absent: the cluster's default class applies.
+func TestUIStorageClassIsOptional(t *testing.T) {
+	var checked int
+	for _, field := range uiFields(t) {
+		path := field["path"].(string)
+		if !strings.HasSuffix(path, ".storage.storageClass") {
+			continue
+		}
+		checked++
+		validation, _ := field["validation"].(map[string]any)
+		assertNotRequired(t, validation, path)
+	}
+	assert.Equal(t, 2, checked)
 }
 
 var celPath = regexp.MustCompile(`(?:original\.)?(spec(?:\.\w+)+)`)
