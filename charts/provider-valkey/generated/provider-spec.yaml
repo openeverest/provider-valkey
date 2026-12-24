@@ -337,6 +337,7 @@ spec:
               dataSource:
                 provider: storageClasses
               fieldParams:
+                helperText: Leave empty for the cluster's default storage class.
                 label: Storage class
                 modes:
                   edit:
@@ -406,7 +407,6 @@ spec:
                     cpu:
                       fieldParams:
                         defaultValue: 100
-                        helperText: Leave empty for no limits.
                         label: Exporter CPU
                         step: 50
                         unit: m
@@ -416,10 +416,10 @@ spec:
                       validation:
                         int: true
                         min: 10
+                        required: true
                     memory:
                       fieldParams:
                         defaultValue: 128
-                        helperText: Leave empty for no limits.
                         label: Exporter memory
                         step: 32
                         unit: Mi
@@ -428,6 +428,7 @@ spec:
                       validation:
                         int: true
                         min: 32
+                        required: true
                   componentsOrder:
                     - cpu
                     - memory
@@ -628,6 +629,7 @@ spec:
               dataSource:
                 provider: storageClasses
               fieldParams:
+                helperText: Leave empty for the cluster's default storage class.
                 label: Storage class
                 modes:
                   edit:
@@ -697,7 +699,6 @@ spec:
                     cpu:
                       fieldParams:
                         defaultValue: 100
-                        helperText: Leave empty for no limits.
                         label: Exporter CPU
                         step: 50
                         unit: m
@@ -707,10 +708,10 @@ spec:
                       validation:
                         int: true
                         min: 10
+                        required: true
                     memory:
                       fieldParams:
                         defaultValue: 128
-                        helperText: Leave empty for no limits.
                         label: Exporter memory
                         step: 32
                         unit: Mi
@@ -719,6 +720,7 @@ spec:
                       validation:
                         int: true
                         min: 32
+                        required: true
                   componentsOrder:
                     - cpu
                     - memory

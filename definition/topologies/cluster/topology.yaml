@@ -163,6 +163,7 @@ ui:
             provider: storageClasses
           fieldParams:
             label: Storage class
+            helperText: "Leave empty for the cluster's default storage class."
             modes:
               edit:
                 disabled: true
@@ -308,7 +309,11 @@ ui:
           groupType: toggleable
           label: Expose metrics
           description: Run a metrics exporter next to every Valkey server, on the port named metrics at /metrics.
-          # Any value in the group adds the monitoring component.
+          # Any value in the group adds the monitoring component, and the
+          # toggle has no path of its own (openeverest/openeverest#4108): an
+          # empty group would switch on nothing. So the exporter limits stay
+          # required, pre-filled with the provider's constant 100m / 128Mi,
+          # unlike every other resources field.
           components:
             exporterResources:
               uiType: group
@@ -319,12 +324,12 @@ ui:
                   path: spec.components.monitoring.resources.limits.cpu
                   fieldParams:
                     label: Exporter CPU
-                    helperText: Leave empty for no limits.
                     defaultValue: 100
                     step: 50
                     unit: m
                     unitLabel: mCPU
                   validation:
+                    required: true
                     int: true
                     min: 10
                 memory:
@@ -332,11 +337,11 @@ ui:
                   path: spec.components.monitoring.resources.limits.memory
                   fieldParams:
                     label: Exporter memory
-                    helperText: Leave empty for no limits.
                     defaultValue: 128
                     step: 32
                     unit: Mi
                   validation:
+                    required: true
                     int: true
                     min: 32
               componentsOrder:
