@@ -28,7 +28,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 
 	"github.com/openeverest/provider-valkey/internal/common"
@@ -100,7 +99,7 @@ func TestBuildClusterSpecEngineResources(t *testing.T) {
 		resources *corev1.ResourceRequirements
 		want      corev1.ResourceRequirements
 	}{
-		{name: "unset", want: guaranteedResources("1", "2Gi")},
+		{name: "unset", want: resourceLimits("1", "2Gi")},
 		{name: "empty", resources: &corev1.ResourceRequirements{}, want: corev1.ResourceRequirements{}},
 		{name: "set", resources: &custom, want: custom},
 	}
@@ -123,6 +122,15 @@ func TestBuildClusterSpecEngineResources(t *testing.T) {
 // that its data survives a restart; storage: {} gets the default size too.
 func TestBuildClusterSpecEnginePersistence(t *testing.T) {
 	fast := "fast"
+	// volume is what Sync applies: the size and class asked for, and the
+	// volumes deleted with the Instance.
+	volume := func(size string, class *string) *valkeyv1alpha1.PersistenceSpec {
+		return &valkeyv1alpha1.PersistenceSpec{
+			Size:             resource.MustParse(size),
+			StorageClassName: class,
+			ReclaimPolicy:    valkeyv1alpha1.PersistenceReclaimPolicyDelete,
+		}
+	}
 	ephemeral := healthyCluster(1, func(vc *valkeyv1alpha1.ValkeyCluster) { vc.Spec.Persistence = nil })
 	tests := []struct {
 		name    string
@@ -130,26 +138,23 @@ func TestBuildClusterSpecEnginePersistence(t *testing.T) {
 		live    *valkeyv1alpha1.ValkeyCluster
 		want    *valkeyv1alpha1.PersistenceSpec
 	}{
-		{name: "unset", want: &valkeyv1alpha1.PersistenceSpec{Size: resource.MustParse("10Gi"), ReclaimPolicy: valkeyv1alpha1.PersistenceReclaimPolicyDelete}},
-		{name: "empty", storage: &corev1alpha1.Storage{}, want: &valkeyv1alpha1.PersistenceSpec{Size: resource.MustParse("10Gi"), ReclaimPolicy: valkeyv1alpha1.PersistenceReclaimPolicyDelete}},
-		{
-			name:    "storage class only",
-			storage: &corev1alpha1.Storage{StorageClass: &fast},
-			want:    &valkeyv1alpha1.PersistenceSpec{Size: resource.MustParse("10Gi"), StorageClassName: &fast, ReclaimPolicy: valkeyv1alpha1.PersistenceReclaimPolicyDelete},
-		},
-		{
-			name:    "size set",
-			storage: &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: &fast},
-			want:    &valkeyv1alpha1.PersistenceSpec{Size: resource.MustParse("20Gi"), StorageClassName: &fast, ReclaimPolicy: valkeyv1alpha1.PersistenceReclaimPolicyDelete},
-		},
-		{
-			name: "unset on a cluster created with a volume",
-			live: healthyCluster(1),
-			want: &valkeyv1alpha1.PersistenceSpec{Size: resource.MustParse("10Gi"), ReclaimPolicy: valkeyv1alpha1.PersistenceReclaimPolicyDelete},
-		},
+		{name: "unset", want: volume("10Gi", nil)},
+		{name: "empty", storage: &corev1alpha1.Storage{}, want: volume("10Gi", nil)},
+		{name: "storage class only", storage: &corev1alpha1.Storage{StorageClass: &fast}, want: volume("10Gi", &fast)},
+		{name: "size set", storage: &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: &fast}, want: volume("20Gi", &fast)},
+		// Clusters of earlier releases kept their volumes on deletion.
+		{name: "unset on a cluster created with a volume", live: healthyCluster(1), want: volume("10Gi", nil)},
 		// valkey-operator cannot add persistence to an existing cluster.
 		{name: "unset on a cluster created without a volume", live: ephemeral},
 		{name: "empty on a cluster created without a volume", storage: &corev1alpha1.Storage{}, live: ephemeral},
+		{name: "storage class only on a cluster created without a volume", storage: &corev1alpha1.Storage{StorageClass: &fast}, live: ephemeral},
+		// ValidateReferences rejects it; the operator would too.
+		{
+			name:    "size set on a cluster created without a volume",
+			storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")},
+			live:    ephemeral,
+			want:    volume("10Gi", nil),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -180,7 +185,7 @@ func TestBuildClusterSpecExporterResources(t *testing.T) {
 		resources *corev1.ResourceRequirements
 		want      corev1.ResourceRequirements
 	}{
-		{name: "unset", want: guaranteedResources("100m", "128Mi")},
+		{name: "unset", want: resourceLimits("100m", "128Mi")},
 		{name: "empty", resources: &corev1.ResourceRequirements{}, want: corev1.ResourceRequirements{}},
 		{name: "set", resources: &custom, want: custom},
 	}
@@ -197,22 +202,6 @@ func TestBuildClusterSpecExporterResources(t *testing.T) {
 			assert.True(t, equality.Semantic.DeepEqual(tt.want, spec.Exporter.Resources), "resources = %+v, want %+v", spec.Exporter.Resources, tt.want)
 		})
 	}
-}
-
-// The engine's schedulingPolicy follows absence: it is never defaulted, and
-// schedulingPolicy: {} places the pods as an Instance without it does.
-func TestBuildClusterSpecSchedulingPolicyFollowsAbsence(t *testing.T) {
-	build := func(policy *commonv1alpha1.SchedulingPolicy) valkeyv1alpha1.ValkeyClusterSpec {
-		in := newTestInstance("", false)
-		engine := in.Spec.Components[common.ComponentEngine]
-		engine.SchedulingPolicy = policy
-		in.Spec.Components[common.ComponentEngine] = engine
-		c, _ := newTestContext(t, in, interceptor.Funcs{})
-		spec, err := buildClusterSpec(c)
-		require.NoError(t, err)
-		return spec
-	}
-	assert.Equal(t, build(nil), build(&commonv1alpha1.SchedulingPolicy{}))
 }
 
 func TestBuildClusterSpecDefaultUser(t *testing.T) {

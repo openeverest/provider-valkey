@@ -22,6 +22,8 @@ import (
 	"slices"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -62,18 +64,23 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 	tlsErrs, warnings := validateTLS(&in.Provider.Spec, instance)
 	errs = append(errs, tlsErrs...)
 	errs = append(errs, validateTLSTransition(instance, in.Old)...)
-	configErrs := validateEngineConfig(instance)
 	// Reconciliation validates a stored Instance without an Old object.
-	// Do not block it from reconciling unchanged legacy config.
-	unchanged := in.Old != nil && maps.Equal(engineConfig(instance), engineConfig(in.Old))
+	// Do not block it from reconciling what an earlier release accepted:
+	// legacy config, or resources from before their rules.
 	stored := in.Old == nil && instance.ResourceVersion != ""
-	if unchanged || stored {
-		for _, err := range configErrs {
-			warnings = append(warnings, err.Error())
+	ratchet := func(ruleErrs field.ErrorList, unchanged bool) {
+		if unchanged || stored {
+			for _, err := range ruleErrs {
+				warnings = append(warnings, err.Error())
+			}
+		} else {
+			errs = append(errs, ruleErrs...)
 		}
-	} else {
-		errs = append(errs, configErrs...)
 	}
+	ratchet(validateEngineConfig(instance),
+		in.Old != nil && maps.Equal(engineConfig(instance), engineConfig(in.Old)))
+	ratchet(validateResources(instance),
+		in.Old != nil && equality.Semantic.DeepEqual(componentsResources(instance), componentsResources(in.Old)))
 
 	return controller.ValidationResult{Errors: errs, Warnings: warnings}
 }
@@ -93,6 +100,50 @@ func validateStorageReclaimPolicy(in *corev1alpha1.Instance) field.ErrorList {
 	}
 	path := componentsPath.Key(common.ComponentEngine).Child("parameters", "storageReclaimPolicy")
 	return field.ErrorList{field.NotSupported(path, cfg.StorageReclaimPolicy, supported)}
+}
+
+// componentsResources returns the resources of every component, by name.
+func componentsResources(in *corev1alpha1.Instance) map[string]*corev1.ResourceRequirements {
+	resources := make(map[string]*corev1.ResourceRequirements, len(in.Spec.Components))
+	for name, component := range in.Spec.Components {
+		resources[name] = component.Resources
+	}
+	return resources
+}
+
+// validateResources checks the resources of the components. resources is
+// replaced as a whole, so an engine that sets any must set its memory limit:
+// a Valkey server without one grows until the node runs out of memory.
+// resources: {} sets none on purpose. No request may exceed its limit.
+func validateResources(in *corev1alpha1.Instance) field.ErrorList {
+	var errs field.ErrorList
+	for _, name := range slices.Sorted(maps.Keys(in.Spec.Components)) {
+		resources := in.Spec.Components[name].Resources
+		if resources == nil {
+			continue
+		}
+		path := componentsPath.Key(name).Child("resources")
+		if name == common.ComponentEngine && !isEmptyResources(resources) {
+			if _, ok := resources.Limits[corev1.ResourceMemory]; !ok {
+				errs = append(errs, field.Required(path.Child("limits", "memory"),
+					"resources replaces the default as a whole, so set the memory limit with any other resource, or set resources: {} for no requests and no limits"))
+			}
+		}
+		for _, resource := range slices.Sorted(maps.Keys(resources.Requests)) {
+			request := resources.Requests[resource]
+			if limit, ok := resources.Limits[resource]; ok && request.Cmp(limit) > 0 {
+				errs = append(errs, field.Invalid(path.Child("requests").Key(string(resource)), request.String(),
+					fmt.Sprintf("must be less than or equal to the %s limit, %s", resource, limit.String())))
+			}
+		}
+	}
+	return errs
+}
+
+// isEmptyResources reports whether resources sets no requests, no limits
+// and no claims: resources: {}.
+func isEmptyResources(resources *corev1.ResourceRequirements) bool {
+	return len(resources.Requests) == 0 && len(resources.Limits) == 0 && len(resources.Claims) == 0
 }
 
 func validateEngineConfig(in *corev1alpha1.Instance) field.ErrorList {
@@ -116,7 +167,32 @@ func validateEngineConfig(in *corev1alpha1.Instance) field.ErrorList {
 // ValkeyCluster, the cert-manager Certificate of an issuer, the Secret of
 // certificateSecretName and the instance's CA key.
 func (p *Provider) ValidateReferences(c *controller.Context) (field.ErrorList, error) {
-	return validateTLSReferences(c)
+	errs, err := validateTLSReferences(c)
+	if err != nil {
+		return nil, err
+	}
+	storageErrs, err := validateStorageReferences(c)
+	if err != nil {
+		return nil, err
+	}
+	return append(errs, storageErrs...), nil
+}
+
+// validateStorageReferences rejects a storage size on an instance whose
+// ValkeyCluster runs without persistence: valkey-operator cannot add a
+// volume to an existing cluster, so every Sync would fail.
+func validateStorageReferences(c *controller.Context) (field.ErrorList, error) {
+	engine := c.Instance().Spec.Components[common.ComponentEngine]
+	if engine.Storage == nil || engine.Storage.Size.IsZero() {
+		return nil, nil
+	}
+	ephemeral, err := ephemeralCluster(c)
+	if err != nil || !ephemeral {
+		return nil, err
+	}
+	return field.ErrorList{field.Forbidden(componentsPath.Key(common.ComponentEngine).Child("storage", "size"),
+		"this instance was created without a persistent volume, and valkey-operator cannot add one to an existing cluster: "+
+			"to keep the data on a volume, recreate the instance with storage.size set")}, nil
 }
 
 // validateNameHasNoDot mirrors the valkey-operator rule, from v0.9.0, that

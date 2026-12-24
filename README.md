@@ -163,6 +163,29 @@ affected instances before upgrading:
 kubectl get valkeycluster -A -o json | jq -r '.items[] | select((.spec.workloadType // "StatefulSet") == "StatefulSet" and (.metadata.name | length) > 41) | "\(.metadata.namespace)/\(.metadata.name)"'
 ```
 
+Upgrading to the provider release that aligns the defaults (spec 015) changes instances that
+left fields unset, and rolls their pods once:
+
+- **No `replicas`:** each shard gains a replica, which syncs before the operator rolls the
+  primary.
+- **No `resources`:** the Valkey server gets limits of 1 CPU and 2Gi, and the exporter of the
+  `monitoring` component 100m and 128Mi. **A dataset larger than 2Gi, with its replication or
+  snapshot overhead, gets the pod OOMKilled**: the new replica then never finishes its sync,
+  and the cluster stays degraded. Before upgrading, set the limits the instance needs, or
+  `resources: {}` to keep no limits.
+- **No `schedulingPolicy`:** the members of a shard prefer, rather than require, separate
+  nodes.
+- **`replicas: 0` set explicitly, with no storage:** the primary rolls with no replica to fail
+  over to, and **its data is lost**. Add a replica first.
+- **A user certificate (`tls.certificateSecretName`) that lists the pod names** rather than a
+  wildcard: the new replica's names are missing from it, and the `Instance` stops
+  reconciling until the certificate covers them. Reissue it first. Certificates the
+  provider or cert-manager issues are not affected.
+- **No storage size:** the instance keeps running without a persistent volume (see
+  [Usage](#usage)); only new instances get 10Gi.
+- **Volumes:** the volumes of every instance, including existing ones, are now deleted with
+  the `Instance`.
+
 Upgrading to valkey-operator `0.10.x` rolls every Valkey pod once. **A shard with no
 replica and no persistent storage loses its data on that roll.** Before upgrading, check
 the [upstream upgrade notes](https://github.com/valkey-io/valkey-operator/releases/tag/v0.10.0):
@@ -239,9 +262,9 @@ spec:
       type: valkey
       replicas: 1
       resources:
-        requests:
+        limits:
           cpu: 500m
-          memory: 2G
+          memory: 2Gi
       storage:
         size: 10Gi
 ```
@@ -250,22 +273,38 @@ Component names are defined by this provider — see [definition/provider.yaml](
 `spec.version` and `spec.topology` are optional; the provider defaults apply.
 More examples live in [examples/](examples/).
 
-A field the `Instance` leaves out gets the same value as in the UI's create form:
+A field the `Instance` leaves out gets the same value as the UI's create form pre-fills:
 
 | Field | Default |
 |---|---|
-| `spec.topology.type` | `replication` |
+| `spec.topology.type` | `replication` (but see below) |
 | `spec.topology.parameters.numShards` (`cluster`) | 3 |
 | `components.engine.replicas` (per shard) | 1 |
-| `components.engine.resources` | 1 CPU / 2Gi, requests equal to limits |
-| `components.engine.storage.size` | 10Gi |
-| `components.monitoring.resources` | 100m CPU / 128Mi, requests equal to limits |
+| `components.engine.resources` | limits of 1 CPU and 2Gi; Kubernetes sets the requests to them |
+| `components.engine.storage.size` | 10Gi, deleted with the `Instance` |
+| `components.engine.schedulingPolicy` | the members of each shard prefer separate nodes (a preferred pod anti-affinity on `kubernetes.io/hostname`), so a minimal instance also runs on a single-node cluster |
+| `components.monitoring.resources` | limits of 100m CPU and 128Mi |
 
-`resources: {}` sets no requests and no limits; `storage: {}` gets the default size. An
-instance created without a storage size before this default keeps running without a
-persistent volume, because valkey-operator cannot add one to an existing cluster. The
-exporter that a monitoring destination runs without the `monitoring` component has no
-requests or limits.
+An `Instance` without `spec.topology` runs as `replication`. Until OpenEverest publishes a
+provider's default topology, `everestctl` and the UI pick the first topology by name, which
+is `cluster`: name the topology to get `replication` from them.
+
+A value replaces the default as a whole: `resources: {}` sets no requests and no limits,
+and `schedulingPolicy: {}` no placement constraints. `storage: {}` gets the default size.
+Engine `resources` other than `{}` must set `limits.memory`, since a Valkey server without a
+memory limit grows until its node runs out of memory, and no request may exceed its limit.
+Neither the provider nor valkey-operator sets `maxmemory`: with a memory limit, set
+`maxmemory` in the engine's `config` below it, leaving headroom for the fork of background
+saves, or a growing dataset gets the pod OOMKilled instead of evicting keys or rejecting
+writes. The exporter that a monitoring destination runs without the `monitoring` component
+has no requests or limits.
+
+Deleting an `Instance` deletes its volumes, and with them its data.
+
+An instance created without a storage size before 10Gi became the default keeps running
+without a persistent volume, because valkey-operator cannot add one to an existing cluster.
+The provider rejects setting `storage.size` on it; to keep its data on a volume, recreate
+it with `storage.size` set.
 
 Watch it come up and read the connection details:
 
@@ -304,6 +343,7 @@ A problem makes the `Instance` not `Ready`, with the operator's reason:
 | `ScaleInBlocked` | A scale-in waits for something the operator cannot fix by itself. |
 | `ACLApplyFailed`, `UsersACLUnresolved` | The users and passwords the operator manages are not in effect on every node. |
 | `ResizeFailed` | A volume cannot grow to the requested size. |
+| `AwaitingManualTakeover` | A primary is down and its replica cannot take over without approval; see [Manual takeover](#manual-takeover). |
 
 A write that conflicted with another one is not a problem, because the operator retries it on
 its next pass. Pods that cannot be scheduled are reported by OpenEverest from the pods
@@ -325,6 +365,27 @@ What the provider cannot know:
 - **Problems are reported for the latest generation only.** The operator stamps its
   conditions with the generation it acted on, and an error from an earlier one may be fixed by
   the change just applied.
+
+### Manual takeover
+
+A shard elects a replica when its primary is lost only while a majority of the primaries that
+serve hash slots is reachable. A `replication` instance has a single primary, so it never
+has that majority. With persistent storage, the default, valkey-operator does not promote
+the replica by itself either, because a lost primary may still hold writes its replica never
+received. The `Instance` then reports `AwaitingManualTakeover`, clients cannot write to the
+shard, and it recovers on its own if the primary comes back.
+
+To promote the replica instead, accepting the loss of the writes it has not received:
+
+1. Make sure the old primary is stopped, or cut off from clients, so that it accepts no more
+   writes.
+2. Read the failed primary's node ID and the `resourceVersion` from the `ValkeyCluster`:
+   `kubectl get valkeycluster <instance> -n <namespace> -o yaml`.
+3. Approve the takeover:
+   `kubectl annotate valkeycluster <instance> -n <namespace> valkey.io/force-takeover=<node ID> --resource-version=<resourceVersion> --overwrite`.
+
+See the [valkey-operator documentation](https://github.com/valkey-io/valkey-operator/blob/main/docs/valkeycluster.md)
+for what to check before approving.
 
 ## Topologies
 
@@ -386,7 +447,7 @@ bundle (`9.0`):
 
 | Preset | Topology | Shape |
 |---|---|---|
-| `valkey-dev` | `replication` | Standalone primary, 1 CPU / 1Gi, 5Gi disk |
+| `valkey-dev` | `replication` | The defaults: primary + 1 replica, 1 CPU / 2Gi, 10Gi disk |
 | `valkey-prod-replication` | `replication` | Primary + 2 replicas, 2 CPU / 4Gi, 25Gi disk |
 | `valkey-prod-cluster` | `cluster` | 3 shards × (primary + 1 replica), 2 CPU / 4Gi, 25Gi disk |
 

@@ -1,4 +1,5 @@
-# A minimal Instance of each topology: only the engine's type is set.
+# A minimal Instance of each topology: only the engine's type is set. The
+# third names no topology, which the provider runs as replication.
 apiVersion: core.openeverest.io/v1alpha1
 kind: Instance
 metadata:
@@ -21,6 +22,17 @@ spec:
     name: valkey
   topology:
     type: cluster
+  components:
+    engine:
+      type: valkey
+---
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-valkey-defaults-no-topology
+spec:
+  providerRef:
+    name: valkey
   components:
     engine:
       type: valkey

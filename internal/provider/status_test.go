@@ -352,6 +352,25 @@ func TestObserve(t *testing.T) {
 			problems:  []controller.Problem{{Reason: valkeyv1alpha1.ReasonACLApplyFailed, Message: "ACL not applied on cache-0-1"}},
 		},
 		{
+			name: "a lost primary awaits manual takeover",
+			vc: healthyCluster(1,
+				withCondition(condition(valkeyv1alpha1.ConditionReady, metav1.ConditionFalse, valkeyv1alpha1.ReasonAwaitingManualTakeover, "shard 0: primary abc is unreachable", statusTestGeneration)),
+				withCondition(condition(valkeyv1alpha1.ConditionDegraded, metav1.ConditionTrue, valkeyv1alpha1.ReasonAwaitingManualTakeover, "shard 0: primary abc is unreachable", statusTestGeneration)),
+			),
+			nodes:     []valkeyv1alpha1.ValkeyNode{shardNode(0, 0, "", down), shardNode(0, 1, "replica")},
+			message:   "shard 0: primary abc is unreachable",
+			available: controller.Unavailable,
+			availWhy:  reasonNoPrimary,
+			availMsg:  "No node reports the primary role",
+			problems: []controller.Problem{{
+				Reason: valkeyv1alpha1.ReasonAwaitingManualTakeover,
+				Message: "A primary is down and no replica can take over without approval; writes to its shard fail until the primary returns. " +
+					"To promote the replica, accepting the loss of writes it has not received, check that the old primary is stopped, then run " +
+					"kubectl annotate valkeycluster cache -n team-a valkey.io/force-takeover=<failed primary's node ID> --overwrite " +
+					"(see Manual takeover in the provider README). The operator reports: shard 0: primary abc is unreachable",
+			}},
+		},
+		{
 			name: "an unschedulable pod is left to the runtime",
 			vc: healthyCluster(3,
 				withCondition(condition(valkeyv1alpha1.ConditionReady, metav1.ConditionFalse, valkeyv1alpha1.ReasonPodUnschedulable, "Pod valkey-cache-2-1-0 is unschedulable: 0/3 nodes are available", statusTestGeneration)),

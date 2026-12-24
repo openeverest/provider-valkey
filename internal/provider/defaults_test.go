@@ -130,6 +130,9 @@ func TestGoFallbacksMatchTopologyDefaults(t *testing.T) {
 			require.NotNil(t, engine.Storage)
 			assert.Zero(t, defaultEngineStorage.Cmp(engine.Storage.Size), "engine storage = %s", engine.Storage.Size.String())
 			assert.Nil(t, engine.Storage.StorageClass, "storageClass is never defaulted")
+			require.NotNil(t, engine.SchedulingPolicy)
+			assert.True(t, equality.Semantic.DeepEqual(defaultSchedulingPolicy(), engine.SchedulingPolicy),
+				"engine schedulingPolicy = %+v, want %+v", engine.SchedulingPolicy, defaultSchedulingPolicy())
 
 			monitoring := def.Config.Components[common.ComponentMonitoring].Defaults
 			require.NotNil(t, monitoring, "monitoring defaults")
@@ -137,8 +140,13 @@ func TestGoFallbacksMatchTopologyDefaults(t *testing.T) {
 			assert.True(t, equality.Semantic.DeepEqual(defaultExporterResources, *monitoring.Resources),
 				"monitoring resources = %+v, want %+v", *monitoring.Resources, defaultExporterResources)
 
-			// The form writes limits only, which requests then default to.
+			// Limits only: Kubernetes sets the requests to them.
+			assert.Empty(t, engine.Resources.Requests)
+			assert.Empty(t, monitoring.Resources.Requests)
 			form := formDefaults(t, def.UI)
+			for path := range form {
+				assert.NotContains(t, path, ".resources.requests.", "the form defaults limits only")
+			}
 			assert.Equal(t, strconv.Itoa(int(defaultReplicasPerShard)), form["spec.components.engine.replicas"])
 			assertQuantity(t, defaultEngineResources.Limits[corev1.ResourceCPU], form, "spec.components.engine.resources.limits.cpu")
 			assertQuantity(t, defaultEngineResources.Limits[corev1.ResourceMemory], form, "spec.components.engine.resources.limits.memory")
