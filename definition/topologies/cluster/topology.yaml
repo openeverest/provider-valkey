@@ -16,22 +16,35 @@ config:
       # Go fallbacks in internal/provider/valkeycluster.go and the form's
       # defaultValues below (TestGoFallbacksMatchTopologyDefaults). Frozen
       # from OpenEverest v2.0.0 GA until the provider declares them.
+      # Limits only: Kubernetes sets the requests to them.
       defaults:
         replicas: 1
         resources:
-          requests:
-            cpu: "1"
-            memory: 2Gi
           limits:
             cpu: "1"
             memory: 2Gi
         storage:
           size: 10Gi
+        # The members of each shard prefer separate nodes, and still
+        # schedule on a single node.
+        schedulingPolicy:
+          affinity:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  podAffinityTerm:
+                    labelSelector:
+                      matchLabels:
+                        core.openeverest.io/provider: valkey
+                    matchLabelKeys:
+                      - valkey.io/cluster
+                      - valkey.io/shard-index
+                    topologyKey: kubernetes.io/hostname
       # What {} means for each group: storage is defaultable per leaf, so
-      # storage: {} gets the default size; resources is defaultable, so
-      # resources: {} sets no requests and no limits; schedulingPolicy
-      # follows absence, so {} places the pods like no policy, and it is
-      # never defaulted.
+      # storage: {} gets the default size. resources and schedulingPolicy
+      # are defaultable as a whole: a value replaces the default, so
+      # resources: {} sets no requests and no limits, and
+      # schedulingPolicy: {} no placement constraints.
       supportedFields:
         properties:
           storage: {}
@@ -49,9 +62,6 @@ config:
       optional: true
       defaults:
         resources:
-          requests:
-            cpu: 100m
-            memory: 128Mi
           limits:
             cpu: 100m
             memory: 128Mi

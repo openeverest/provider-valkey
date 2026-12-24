@@ -134,14 +134,15 @@ presets:
           type: replication
         components:
           engine:
-            # Standalone primary, no read replicas.
-            replicas: 0
+            # The provider's defaults, written out: a primary with one read
+            # replica.
+            replicas: 1
             resources:
               limits:
                 cpu: "1"
-                memory: 1Gi
+                memory: 2Gi
             storage:
-              size: 5Gi
+              size: 10Gi
               # storageClass: ""  # Specify a storage class if you want to set the default
     - name: prod-replication
       enabled: true

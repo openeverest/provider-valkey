@@ -57,24 +57,23 @@ const (
 )
 
 var (
-	// defaultEngineResources are the requests and limits of a Valkey server
-	// when the engine does not set resources.
-	defaultEngineResources = guaranteedResources("1", "2Gi")
+	// defaultEngineResources are the limits of a Valkey server when the
+	// engine does not set resources. Kubernetes sets the requests to them.
+	defaultEngineResources = resourceLimits("1", "2Gi")
 	// defaultEngineStorage is the volume size of a Valkey node when the
 	// engine does not set storage.size.
 	defaultEngineStorage = resource.MustParse("10Gi")
-	// defaultExporterResources are the requests and limits of the exporter
-	// sidecar when the monitoring component does not set resources.
-	defaultExporterResources = guaranteedResources("100m", "128Mi")
+	// defaultExporterResources are the limits of the exporter sidecar when
+	// the monitoring component does not set resources.
+	defaultExporterResources = resourceLimits("100m", "128Mi")
 )
 
-// guaranteedResources returns requests equal to limits of cpu and memory.
-func guaranteedResources(cpu, memory string) corev1.ResourceRequirements {
-	list := corev1.ResourceList{
+// resourceLimits returns limits of cpu and memory, and no requests.
+func resourceLimits(cpu, memory string) corev1.ResourceRequirements {
+	return corev1.ResourceRequirements{Limits: corev1.ResourceList{
 		corev1.ResourceCPU:    resource.MustParse(cpu),
 		corev1.ResourceMemory: resource.MustParse(memory),
-	}
-	return corev1.ResourceRequirements{Requests: list, Limits: list.DeepCopy()}
+	}}
 }
 
 // buildClusterSpec translates an Instance spec into a ValkeyClusterSpec.
@@ -290,9 +289,15 @@ func componentResources(component corev1alpha1.ComponentSpec, fallback corev1.Re
 
 // enginePersistence returns the volume of every Valkey node: the engine's
 // storage, of defaultEngineStorage when it sets no size, storage: {}
-// included. A ValkeyCluster created before that default, from an engine
-// without a storage size, runs without persistence, which valkey-operator
-// cannot add to an existing cluster; it keeps running without.
+// included. The volumes go with the Instance: under ReclaimPolicy Delete,
+// valkey-operator deletes a node's volume with the node, on a scale-in or
+// with the cluster. Its default, Retain, would leave them behind, and a new
+// Instance of the same name would adopt their data.
+//
+// A ValkeyCluster created before that default, from an engine without a
+// storage size, runs without persistence, which valkey-operator cannot add
+// to an existing cluster; it keeps running without, and ValidateReferences
+// rejects a storage size on it (see ephemeralCluster).
 func enginePersistence(c *controller.Context, engine corev1alpha1.ComponentSpec) (*valkeyv1alpha1.PersistenceSpec, error) {
 	persistence := &valkeyv1alpha1.PersistenceSpec{
 		Size:          defaultEngineStorage.DeepCopy(),
@@ -305,14 +310,21 @@ func enginePersistence(c *controller.Context, engine corev1alpha1.ComponentSpec)
 			return persistence, nil
 		}
 	}
-	live, err := liveCluster(c)
-	if err != nil {
+	ephemeral, err := ephemeralCluster(c)
+	if err != nil || ephemeral {
 		return nil, err
 	}
-	if live != nil && live.Spec.Persistence == nil {
-		return nil, nil
-	}
 	return persistence, nil
+}
+
+// ephemeralCluster reports whether the Instance's ValkeyCluster exists and
+// runs without persistence.
+func ephemeralCluster(c *controller.Context) (bool, error) {
+	live, err := liveCluster(c)
+	if err != nil {
+		return false, err
+	}
+	return live != nil && live.Spec.Persistence == nil, nil
 }
 
 // resolveEngineImage resolves the Valkey server image from the user override,

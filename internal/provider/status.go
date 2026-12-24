@@ -260,7 +260,11 @@ func problems(vc *valkeyv1alpha1.ValkeyCluster, nodes []valkeyv1alpha1.ValkeyNod
 	}
 	degraded := meta.FindStatusCondition(vc.Status.Conditions, valkeyv1alpha1.ConditionDegraded)
 	if current(degraded) && degraded.Status == metav1.ConditionTrue && degraded.Reason != valkeyv1alpha1.ReasonPodUnschedulable {
-		add(degraded.Reason, cmp.Or(degraded.Message, "The operator reports the cluster degraded"))
+		message := cmp.Or(degraded.Message, "The operator reports the cluster degraded")
+		if degraded.Reason == valkeyv1alpha1.ReasonAwaitingManualTakeover {
+			message = awaitingManualTakeover(vc, message)
+		}
+		add(degraded.Reason, message)
 	}
 
 	for i := range nodes {
@@ -271,6 +275,23 @@ func problems(vc *valkeyv1alpha1.ValkeyCluster, nodes []valkeyv1alpha1.ValkeyNod
 	}
 	return found
 }
+
+// awaitingManualTakeover explains the operator's AwaitingManualTakeover:
+// a primary of a cluster with persistence is lost and its shards cannot
+// elect a replica, as in any single-shard cluster, so the operator waits for
+// the primary to return or for a person to approve the takeover. Writes to
+// that shard fail until then.
+func awaitingManualTakeover(vc *valkeyv1alpha1.ValkeyCluster, operatorMessage string) string {
+	return fmt.Sprintf("A primary is down and no replica can take over without approval; writes to its shard fail until the primary returns. "+
+		"To promote the replica, accepting the loss of writes it has not received, check that the old primary is stopped, then run "+
+		"kubectl annotate valkeycluster %s -n %s %s=<failed primary's node ID> --overwrite "+
+		"(see Manual takeover in the provider README). The operator reports: %s",
+		vc.Name, vc.Namespace, forceTakeoverAnnotation, operatorMessage)
+}
+
+// forceTakeoverAnnotation is how a person approves valkey-operator's
+// takeover of a lost primary by its replica, naming the primary's node ID.
+const forceTakeoverAnnotation = "valkey.io/force-takeover"
 
 // isConflict reports whether an operator message is a write conflict.
 func isConflict(message string) bool {

@@ -1,6 +1,8 @@
-# One shard for replication and 3 for cluster, each a primary and one
-# replica of 1 CPU and 2Gi on a 10Gi volume. Without the monitoring
-# component or a monitoring destination, no exporter runs.
+# One shard for replication, and for an Instance without a topology, and 3
+# for cluster: each a primary and one replica, limited to 1 CPU and 2Gi, on a
+# 10Gi volume deleted with the Instance, the members of a shard preferring
+# separate nodes. Without the monitoring component or a monitoring
+# destination, no exporter runs.
 apiVersion: valkey.io/v1alpha1
 kind: ValkeyCluster
 metadata:
@@ -9,15 +11,28 @@ spec:
   shards: 1
   replicasPerShard: 1
   resources:
-    requests:
-      cpu: "1"
-      memory: 2Gi
     limits:
       cpu: "1"
       memory: 2Gi
+    (requests == null): true
   persistence:
     size: 10Gi
+    reclaimPolicy: Delete
     (storageClassName == null): true
+  scheduling:
+    affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  core.openeverest.io/provider: valkey
+              matchLabelKeys:
+                - valkey.io/cluster
+                - valkey.io/shard-index
+              topologyKey: kubernetes.io/hostname
+    (node == null): true
   exporter:
     enabled: false
 ---
@@ -29,14 +44,66 @@ spec:
   shards: 3
   replicasPerShard: 1
   resources:
-    requests:
-      cpu: "1"
-      memory: 2Gi
     limits:
       cpu: "1"
       memory: 2Gi
+    (requests == null): true
   persistence:
     size: 10Gi
+    reclaimPolicy: Delete
     (storageClassName == null): true
+  scheduling:
+    affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  core.openeverest.io/provider: valkey
+              matchLabelKeys:
+                - valkey.io/cluster
+                - valkey.io/shard-index
+              topologyKey: kubernetes.io/hostname
+    (node == null): true
   exporter:
     enabled: false
+---
+apiVersion: valkey.io/v1alpha1
+kind: ValkeyCluster
+metadata:
+  name: test-valkey-defaults-no-topology
+spec:
+  shards: 1
+  replicasPerShard: 1
+  resources:
+    limits:
+      cpu: "1"
+      memory: 2Gi
+    (requests == null): true
+  persistence:
+    size: 10Gi
+    reclaimPolicy: Delete
+    (storageClassName == null): true
+  scheduling:
+    affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  core.openeverest.io/provider: valkey
+              matchLabelKeys:
+                - valkey.io/cluster
+                - valkey.io/shard-index
+              topologyKey: kubernetes.io/hostname
+    (node == null): true
+  exporter:
+    enabled: false
+---
+# Clients of a single-shard instance connect through the primary Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey-test-valkey-defaults-no-topology-primary
