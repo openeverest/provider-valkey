@@ -1,0 +1,42 @@
+# One shard for replication and 3 for cluster, each a primary and one
+# replica of 1 CPU and 2Gi on a 10Gi volume. Without the monitoring
+# component or a monitoring destination, no exporter runs.
+apiVersion: valkey.io/v1alpha1
+kind: ValkeyCluster
+metadata:
+  name: test-valkey-defaults-replication
+spec:
+  shards: 1
+  replicasPerShard: 1
+  resources:
+    requests:
+      cpu: "1"
+      memory: 2Gi
+    limits:
+      cpu: "1"
+      memory: 2Gi
+  persistence:
+    size: 10Gi
+    (storageClassName == null): true
+  exporter:
+    enabled: false
+---
+apiVersion: valkey.io/v1alpha1
+kind: ValkeyCluster
+metadata:
+  name: test-valkey-defaults-cluster
+spec:
+  shards: 3
+  replicasPerShard: 1
+  resources:
+    requests:
+      cpu: "1"
+      memory: 2Gi
+    limits:
+      cpu: "1"
+      memory: 2Gi
+  persistence:
+    size: 10Gi
+    (storageClassName == null): true
+  exporter:
+    enabled: false

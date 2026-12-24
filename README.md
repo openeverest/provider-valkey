@@ -250,6 +250,23 @@ Component names are defined by this provider — see [definition/provider.yaml](
 `spec.version` and `spec.topology` are optional; the provider defaults apply.
 More examples live in [examples/](examples/).
 
+A field the `Instance` leaves out gets the same value as in the UI's create form:
+
+| Field | Default |
+|---|---|
+| `spec.topology.type` | `replication` |
+| `spec.topology.parameters.numShards` (`cluster`) | 3 |
+| `components.engine.replicas` (per shard) | 1 |
+| `components.engine.resources` | 1 CPU / 2Gi, requests equal to limits |
+| `components.engine.storage.size` | 10Gi |
+| `components.monitoring.resources` | 100m CPU / 128Mi, requests equal to limits |
+
+`resources: {}` sets no requests and no limits; `storage: {}` gets the default size. An
+instance created without a storage size before this default keeps running without a
+persistent volume, because valkey-operator cannot add one to an existing cluster. The
+exporter that a monitoring destination runs without the `monitoring` component has no
+requests or limits.
+
 Watch it come up and read the connection details:
 
 ```bash
@@ -275,7 +292,7 @@ it the same way for every provider.
 The connection details Secret is written the first time the database is available, and kept
 current while a change rolls out.
 
-The `engine` component reports `desiredReplicas`, the Valkey pods it will have once the cluster runs the `Instance`'s current spec: a primary and its replicas in every shard, with one shard for `replication` and 3 for `cluster` unless `numShards` is set, and no replicas unless set. `monitoring` runs as a sidecar in those pods and is not reported.
+The `engine` component reports `desiredReplicas`, the Valkey pods it will have once the cluster runs the `Instance`'s current spec: a primary and its replicas in every shard, with one shard for `replication` and 3 for `cluster` unless `numShards` is set, and one replica unless set. `monitoring` runs as a sidecar in those pods and is not reported.
 
 A problem makes the `Instance` not `Ready`, with the operator's reason:
 

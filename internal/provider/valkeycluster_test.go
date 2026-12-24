@@ -18,9 +18,18 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
+	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+
+	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 
 	"github.com/openeverest/provider-valkey/internal/common"
 )
@@ -31,7 +40,7 @@ func TestBuildClusterSpecReplicasPerShard(t *testing.T) {
 		replicas *int32
 		want     int32
 	}{
-		{name: "unset", want: 0},
+		{name: "unset", want: 1},
 		{name: "none", replicas: new(int32(0)), want: 0},
 		{name: "two", replicas: new(int32(2)), want: 2},
 	}
@@ -44,24 +53,173 @@ func TestBuildClusterSpecReplicasPerShard(t *testing.T) {
 			c, _ := newTestContext(t, in, interceptor.Funcs{})
 
 			spec, err := buildClusterSpec(c)
-			if err != nil {
-				t.Fatalf("buildClusterSpec: %v", err)
-			}
-			if spec.ReplicasPerShard != tt.want {
-				t.Errorf("replicasPerShard = %d, want %d", spec.ReplicasPerShard, tt.want)
-			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, spec.ReplicasPerShard)
 			assertDeprecatedFieldUnset(t, spec, "replicas")
 		})
 	}
+}
+
+func TestBuildClusterSpecShards(t *testing.T) {
+	tests := []struct {
+		name     string
+		topology string
+		params   string
+		want     int32
+	}{
+		{name: "replication", topology: common.TopologyReplication, want: 1},
+		{name: "topology unset", want: 1},
+		{name: "cluster, shards unset", topology: common.TopologyCluster, want: 3},
+		{name: "cluster with five shards", topology: common.TopologyCluster, params: `{"numShards":5}`, want: 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in := newTestInstance("", false)
+			in.Spec.Topology = nil
+			if tt.topology != "" {
+				in.Spec.Topology = &corev1alpha1.TopologySpec{Type: tt.topology}
+			}
+			if tt.params != "" {
+				in.Spec.Topology.Parameters = &runtime.RawExtension{Raw: []byte(tt.params)}
+			}
+			c, _ := newTestContext(t, in, interceptor.Funcs{})
+
+			spec, err := buildClusterSpec(c)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, spec.Shards)
+		})
+	}
+}
+
+// Engine resources are defaultable: an Instance without them gets the
+// default, and resources: {} is a value, no requests and no limits.
+func TestBuildClusterSpecEngineResources(t *testing.T) {
+	custom := corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("4Gi")}}
+	tests := []struct {
+		name      string
+		resources *corev1.ResourceRequirements
+		want      corev1.ResourceRequirements
+	}{
+		{name: "unset", want: guaranteedResources("1", "2Gi")},
+		{name: "empty", resources: &corev1.ResourceRequirements{}, want: corev1.ResourceRequirements{}},
+		{name: "set", resources: &custom, want: custom},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in := newTestInstance("", false)
+			engine := in.Spec.Components[common.ComponentEngine]
+			engine.Resources = tt.resources
+			in.Spec.Components[common.ComponentEngine] = engine
+			c, _ := newTestContext(t, in, interceptor.Funcs{})
+
+			spec, err := buildClusterSpec(c)
+			require.NoError(t, err)
+			assert.True(t, equality.Semantic.DeepEqual(tt.want, spec.Resources), "resources = %+v, want %+v", spec.Resources, tt.want)
+		})
+	}
+}
+
+// An engine without a storage size gets a volume of the default size, so
+// that its data survives a restart; storage: {} gets the default size too.
+func TestBuildClusterSpecEnginePersistence(t *testing.T) {
+	fast := "fast"
+	ephemeral := healthyCluster(1, func(vc *valkeyv1alpha1.ValkeyCluster) { vc.Spec.Persistence = nil })
+	tests := []struct {
+		name    string
+		storage *corev1alpha1.Storage
+		live    *valkeyv1alpha1.ValkeyCluster
+		want    *valkeyv1alpha1.PersistenceSpec
+	}{
+		{name: "unset", want: &valkeyv1alpha1.PersistenceSpec{Size: resource.MustParse("10Gi"), ReclaimPolicy: valkeyv1alpha1.PersistenceReclaimPolicyDelete}},
+		{name: "empty", storage: &corev1alpha1.Storage{}, want: &valkeyv1alpha1.PersistenceSpec{Size: resource.MustParse("10Gi"), ReclaimPolicy: valkeyv1alpha1.PersistenceReclaimPolicyDelete}},
+		{
+			name:    "storage class only",
+			storage: &corev1alpha1.Storage{StorageClass: &fast},
+			want:    &valkeyv1alpha1.PersistenceSpec{Size: resource.MustParse("10Gi"), StorageClassName: &fast, ReclaimPolicy: valkeyv1alpha1.PersistenceReclaimPolicyDelete},
+		},
+		{
+			name:    "size set",
+			storage: &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: &fast},
+			want:    &valkeyv1alpha1.PersistenceSpec{Size: resource.MustParse("20Gi"), StorageClassName: &fast, ReclaimPolicy: valkeyv1alpha1.PersistenceReclaimPolicyDelete},
+		},
+		{
+			name: "unset on a cluster created with a volume",
+			live: healthyCluster(1),
+			want: &valkeyv1alpha1.PersistenceSpec{Size: resource.MustParse("10Gi"), ReclaimPolicy: valkeyv1alpha1.PersistenceReclaimPolicyDelete},
+		},
+		// valkey-operator cannot add persistence to an existing cluster.
+		{name: "unset on a cluster created without a volume", live: ephemeral},
+		{name: "empty on a cluster created without a volume", storage: &corev1alpha1.Storage{}, live: ephemeral},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in := newTestInstance("", false)
+			engine := in.Spec.Components[common.ComponentEngine]
+			engine.Storage = tt.storage
+			in.Spec.Components[common.ComponentEngine] = engine
+			var objs []client.Object
+			if tt.live != nil {
+				objs = append(objs, tt.live)
+			}
+			c, _ := newTestContext(t, in, interceptor.Funcs{}, objs...)
+
+			spec, err := buildClusterSpec(c)
+			require.NoError(t, err)
+			assert.True(t, equality.Semantic.DeepEqual(tt.want, spec.Persistence), "persistence = %+v, want %+v", spec.Persistence, tt.want)
+		})
+	}
+}
+
+// The exporter sidecar of the monitoring component gets the default
+// resources unless the component sets them; resources: {} is a value, no
+// requests and no limits.
+func TestBuildClusterSpecExporterResources(t *testing.T) {
+	custom := corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("200m")}}
+	tests := []struct {
+		name      string
+		resources *corev1.ResourceRequirements
+		want      corev1.ResourceRequirements
+	}{
+		{name: "unset", want: guaranteedResources("100m", "128Mi")},
+		{name: "empty", resources: &corev1.ResourceRequirements{}, want: corev1.ResourceRequirements{}},
+		{name: "set", resources: &custom, want: custom},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in := newTestInstance("", true)
+			monitoring := in.Spec.Components[common.ComponentMonitoring]
+			monitoring.Resources = tt.resources
+			in.Spec.Components[common.ComponentMonitoring] = monitoring
+			c, _ := newTestContext(t, in, interceptor.Funcs{})
+
+			spec, err := buildClusterSpec(c)
+			require.NoError(t, err)
+			assert.True(t, equality.Semantic.DeepEqual(tt.want, spec.Exporter.Resources), "resources = %+v, want %+v", spec.Exporter.Resources, tt.want)
+		})
+	}
+}
+
+// The engine's schedulingPolicy follows absence: it is never defaulted, and
+// schedulingPolicy: {} places the pods as an Instance without it does.
+func TestBuildClusterSpecSchedulingPolicyFollowsAbsence(t *testing.T) {
+	build := func(policy *commonv1alpha1.SchedulingPolicy) valkeyv1alpha1.ValkeyClusterSpec {
+		in := newTestInstance("", false)
+		engine := in.Spec.Components[common.ComponentEngine]
+		engine.SchedulingPolicy = policy
+		in.Spec.Components[common.ComponentEngine] = engine
+		c, _ := newTestContext(t, in, interceptor.Funcs{})
+		spec, err := buildClusterSpec(c)
+		require.NoError(t, err)
+		return spec
+	}
+	assert.Equal(t, build(nil), build(&commonv1alpha1.SchedulingPolicy{}))
 }
 
 func TestBuildClusterSpecDefaultUser(t *testing.T) {
 	c, _ := newTestContext(t, newTestInstance("", false), interceptor.Funcs{})
 
 	spec, err := buildClusterSpec(c)
-	if err != nil {
-		t.Fatalf("buildClusterSpec: %v", err)
-	}
+	require.NoError(t, err)
 	assertDeprecatedFieldUnset(t, spec, "users")
 	want := &valkeyv1alpha1.ACLSpec{Users: []valkeyv1alpha1.ACLUserSpec{{
 		Name:  "default",

@@ -497,8 +497,9 @@ func TestStatus(t *testing.T) {
 		t.Parallel()
 		got, err := New(Options{}).Status(statusContext(t, nil))
 		require.NoError(t, err)
+		// A primary and the default replica.
 		want := controller.Progressing("Waiting for the ValkeyCluster object to be created").
-			WithDesiredReplicas(common.ComponentEngine, 1)
+			WithDesiredReplicas(common.ComponentEngine, 2)
 		assert.Equal(t, want, got)
 	})
 
@@ -564,10 +565,11 @@ func TestDesiredReplicas(t *testing.T) {
 		replicas *int32
 		want     int32
 	}{
-		{name: "replication, replicas unset", topology: common.TopologyReplication, want: 1},
+		{name: "replication, replicas unset", topology: common.TopologyReplication, want: 2},
+		{name: "replication without replicas", topology: common.TopologyReplication, replicas: new(int32(0)), want: 1},
 		{name: "replication with two replicas", topology: common.TopologyReplication, replicas: new(int32(2)), want: 3},
 		{name: "cluster, shards unset", topology: common.TopologyCluster, replicas: new(int32(1)), want: 6},
-		{name: "cluster with five shards", topology: common.TopologyCluster, params: `{"numShards":5}`, want: 5},
+		{name: "cluster with five shards, replicas unset", topology: common.TopologyCluster, params: `{"numShards":5}`, want: 10},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

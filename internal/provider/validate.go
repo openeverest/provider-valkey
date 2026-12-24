@@ -23,7 +23,6 @@ import (
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/validation/field"
-	"k8s.io/utils/ptr"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
@@ -57,7 +56,7 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 	if engine.Replicas != nil && *engine.Replicas < 0 {
 		errs = append(errs, field.Invalid(enginePath.Child("replicas"), *engine.Replicas, "must not be negative"))
 	} else {
-		errs = append(errs, validateClusterName(instance, ptr.Deref(engine.Replicas, 0))...)
+		errs = append(errs, validateClusterName(instance, replicasPerShard(instance))...)
 	}
 	errs = append(errs, validateStorageReclaimPolicy(instance)...)
 	tlsErrs, warnings := validateTLS(&in.Provider.Spec, instance)
