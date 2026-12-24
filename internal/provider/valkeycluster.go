@@ -23,6 +23,8 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/utils/ptr"
 
@@ -32,10 +34,18 @@ import (
 	"github.com/openeverest/provider-valkey/internal/common"
 )
 
+// The values a field the Instance leaves out gets (spec 015, §4.13). They
+// are frozen from OpenEverest v2.0.0 GA until the provider declares them as
+// defaults, and must match the defaults: blocks and the form's defaultValues
+// in definition/topologies, which TestGoFallbacksMatchTopologyDefaults checks.
 const (
 	// defaultClusterShards is used for the cluster topology when the user does
 	// not specify a shard count.
 	defaultClusterShards = 3
+
+	// defaultReplicasPerShard is how many replicas each shard's primary gets
+	// when the engine does not set replicas.
+	defaultReplicasPerShard int32 = 1
 
 	// valkeyPort is the default Valkey client port exposed by the operator.
 	valkeyPort             = "6379"
@@ -45,6 +55,27 @@ const (
 	// naming (`valkey-<clusterName>`).
 	headlessServicePrefix = "valkey-"
 )
+
+var (
+	// defaultEngineResources are the requests and limits of a Valkey server
+	// when the engine does not set resources.
+	defaultEngineResources = guaranteedResources("1", "2Gi")
+	// defaultEngineStorage is the volume size of a Valkey node when the
+	// engine does not set storage.size.
+	defaultEngineStorage = resource.MustParse("10Gi")
+	// defaultExporterResources are the requests and limits of the exporter
+	// sidecar when the monitoring component does not set resources.
+	defaultExporterResources = guaranteedResources("100m", "128Mi")
+)
+
+// guaranteedResources returns requests equal to limits of cpu and memory.
+func guaranteedResources(cpu, memory string) corev1.ResourceRequirements {
+	list := corev1.ResourceList{
+		corev1.ResourceCPU:    resource.MustParse(cpu),
+		corev1.ResourceMemory: resource.MustParse(memory),
+	}
+	return corev1.ResourceRequirements{Requests: list, Limits: list.DeepCopy()}
+}
 
 // buildClusterSpec translates an Instance spec into a ValkeyClusterSpec.
 func buildClusterSpec(c *controller.Context) (valkeyv1alpha1.ValkeyClusterSpec, error) {
@@ -61,9 +92,7 @@ func buildClusterSpec(c *controller.Context) (valkeyv1alpha1.ValkeyClusterSpec, 
 	}
 	spec.Image = image
 
-	if engine.Resources != nil {
-		spec.Resources = *engine.Resources
-	}
+	spec.Resources = componentResources(engine, defaultEngineResources)
 
 	tls := tlsParameters(c.Instance())
 	spec.Scheduling = buildScheduling(c.Name(), engine.SchedulingPolicy)
@@ -72,12 +101,9 @@ func buildClusterSpec(c *controller.Context) (valkeyv1alpha1.ValkeyClusterSpec, 
 		return spec, err
 	}
 
-	if engine.Storage != nil && !engine.Storage.Size.IsZero() {
-		spec.Persistence = &valkeyv1alpha1.PersistenceSpec{
-			Size:             engine.Storage.Size,
-			StorageClassName: engine.Storage.StorageClass,
-			ReclaimPolicy:    storageReclaimPolicy(c.Instance()),
-		}
+	spec.Persistence, err = enginePersistence(c, engine)
+	if err != nil {
+		return spec, err
 	}
 
 	// Pass through any custom Valkey configuration parameters.
@@ -243,11 +269,50 @@ func buildExporterSpec(c *controller.Context) (valkeyv1alpha1.ExporterSpec, erro
 		}
 	}
 
-	if hasComponent && monitoring.Resources != nil {
-		exporter.Resources = *monitoring.Resources
+	// A monitoring destination runs the exporter without the component, and
+	// so without a value to default: the operator's, no requests or limits.
+	if hasComponent {
+		exporter.Resources = componentResources(monitoring, defaultExporterResources)
 	}
 
 	return exporter, nil
+}
+
+// componentResources returns the resources of a component, or fallback when
+// it does not set them. resources is defaultable: an empty object is a value,
+// no requests and no limits, that the fallback never fills in.
+func componentResources(component corev1alpha1.ComponentSpec, fallback corev1.ResourceRequirements) corev1.ResourceRequirements {
+	if component.Resources != nil {
+		return *component.Resources.DeepCopy()
+	}
+	return *fallback.DeepCopy()
+}
+
+// enginePersistence returns the volume of every Valkey node: the engine's
+// storage, of defaultEngineStorage when it sets no size, storage: {}
+// included. A ValkeyCluster created before that default, from an engine
+// without a storage size, runs without persistence, which valkey-operator
+// cannot add to an existing cluster; it keeps running without.
+func enginePersistence(c *controller.Context, engine corev1alpha1.ComponentSpec) (*valkeyv1alpha1.PersistenceSpec, error) {
+	persistence := &valkeyv1alpha1.PersistenceSpec{
+		Size:          defaultEngineStorage.DeepCopy(),
+		ReclaimPolicy: storageReclaimPolicy(c.Instance()),
+	}
+	if engine.Storage != nil {
+		persistence.StorageClassName = engine.Storage.StorageClass
+		if !engine.Storage.Size.IsZero() {
+			persistence.Size = engine.Storage.Size
+			return persistence, nil
+		}
+	}
+	live, err := liveCluster(c)
+	if err != nil {
+		return nil, err
+	}
+	if live != nil && live.Spec.Persistence == nil {
+		return nil, nil
+	}
+	return persistence, nil
 }
 
 // resolveEngineImage resolves the Valkey server image from the user override,
@@ -308,9 +373,10 @@ func resolveShards(in *corev1alpha1.Instance) int32 {
 }
 
 // replicasPerShard returns how many replicas the Instance asks for next to
-// each shard's primary: the engine's replicas, none unless set.
+// each shard's primary: the engine's replicas, defaultReplicasPerShard unless
+// set.
 func replicasPerShard(in *corev1alpha1.Instance) int32 {
-	return ptr.Deref(in.Spec.Components[common.ComponentEngine].Replicas, 0)
+	return ptr.Deref(in.Spec.Components[common.ComponentEngine].Replicas, defaultReplicasPerShard)
 }
 
 // enginePods returns how many Valkey pods the Instance asks for: a primary and

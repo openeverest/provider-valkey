@@ -12,8 +12,26 @@ config:
   parametersSchema: ClusterTopologyConfig
   components:
     engine:
+      # The values a field the Instance leaves out gets. They must match the
+      # Go fallbacks in internal/provider/valkeycluster.go and the form's
+      # defaultValues below (TestGoFallbacksMatchTopologyDefaults). Frozen
+      # from OpenEverest v2.0.0 GA until the provider declares them.
       defaults:
         replicas: 1
+        resources:
+          requests:
+            cpu: "1"
+            memory: 2Gi
+          limits:
+            cpu: "1"
+            memory: 2Gi
+        storage:
+          size: 10Gi
+      # What {} means for each group: storage is defaultable per leaf, so
+      # storage: {} gets the default size; resources is defaultable, so
+      # resources: {} sets no requests and no limits; schedulingPolicy
+      # follows absence, so {} places the pods like no policy, and it is
+      # never defaulted.
       supportedFields:
         properties:
           storage: {}
@@ -29,7 +47,16 @@ config:
               topologySpreadConstraints: {}
     monitoring:
       optional: true
-      # The exporter is a sidecar in the engine pods, which place it.
+      defaults:
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 100m
+            memory: 128Mi
+      # The exporter is a sidecar in the engine pods, which place it. Its
+      # resources are defaultable: resources: {} sets no requests and no limits.
       supportedFields:
         properties:
           resources: {}
