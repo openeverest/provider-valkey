@@ -406,6 +406,7 @@ spec:
                     cpu:
                       fieldParams:
                         defaultValue: 100
+                        helperText: Leave empty for no limits.
                         label: Exporter CPU
                         step: 50
                         unit: m
@@ -415,10 +416,10 @@ spec:
                       validation:
                         int: true
                         min: 10
-                        required: true
                     memory:
                       fieldParams:
                         defaultValue: 128
+                        helperText: Leave empty for no limits.
                         label: Exporter memory
                         step: 32
                         unit: Mi
@@ -427,7 +428,6 @@ spec:
                       validation:
                         int: true
                         min: 32
-                        required: true
                   componentsOrder:
                     - cpu
                     - memory
@@ -477,13 +477,13 @@ spec:
                 cpu:
                   fieldParams:
                     defaultValue: 1
+                    helperText: Leave empty for no limits.
                     label: CPU
                     unitLabel: CPU
                   path: spec.components.engine.resources.limits.cpu
                   uiType: quantity
                   validation:
                     min: 0.1
-                    required: true
                 disk:
                   fieldParams:
                     helperText: Leave empty to keep the data in memory only. Persistence can only be set when the instance is created.
@@ -502,14 +502,17 @@ spec:
                 memory:
                   fieldParams:
                     defaultValue: 2
+                    helperText: Leave empty for no limits.
                     label: Memory
                     step: 0.1
                     unit: Gi
                   path: spec.components.engine.resources.limits.memory
                   uiType: quantity
                   validation:
+                    celExpressions:
+                      - celExpr: '!has(spec.components.engine.resources) || !has(spec.components.engine.resources.limits) || !has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.limits.memory)'
+                        message: 'Set a memory limit too: a CPU limit alone isn''t accepted'
                     min: 0.128
-                    required: true
               componentsOrder:
                 - cpu
                 - memory
@@ -694,6 +697,7 @@ spec:
                     cpu:
                       fieldParams:
                         defaultValue: 100
+                        helperText: Leave empty for no limits.
                         label: Exporter CPU
                         step: 50
                         unit: m
@@ -703,10 +707,10 @@ spec:
                       validation:
                         int: true
                         min: 10
-                        required: true
                     memory:
                       fieldParams:
                         defaultValue: 128
+                        helperText: Leave empty for no limits.
                         label: Exporter memory
                         step: 32
                         unit: Mi
@@ -715,7 +719,6 @@ spec:
                       validation:
                         int: true
                         min: 32
-                        required: true
                   componentsOrder:
                     - cpu
                     - memory
@@ -750,13 +753,13 @@ spec:
                 cpu:
                   fieldParams:
                     defaultValue: 1
+                    helperText: Leave empty for no limits.
                     label: CPU
                     unitLabel: CPU
                   path: spec.components.engine.resources.limits.cpu
                   uiType: quantity
                   validation:
                     min: 0.1
-                    required: true
                 disk:
                   fieldParams:
                     helperText: Leave empty to keep the data in memory only. Persistence can only be set when the instance is created.
@@ -775,14 +778,17 @@ spec:
                 memory:
                   fieldParams:
                     defaultValue: 2
+                    helperText: Leave empty for no limits.
                     label: Memory
                     step: 0.1
                     unit: Gi
                   path: spec.components.engine.resources.limits.memory
                   uiType: quantity
                   validation:
+                    celExpressions:
+                      - celExpr: '!has(spec.components.engine.resources) || !has(spec.components.engine.resources.limits) || !has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.limits.memory)'
+                        message: 'Set a memory limit too: a CPU limit alone isn''t accepted'
                     min: 0.128
-                    required: true
               componentsOrder:
                 - cpu
                 - memory

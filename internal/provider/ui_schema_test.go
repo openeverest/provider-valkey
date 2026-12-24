@@ -72,7 +72,8 @@ var resourceField = regexp.MustCompile(`^spec\.components\.(\w+)\.(?:resources\.
 // API as a string it accepts. The engine's CPU is in cores, its memory and
 // disk in Gi; the exporter sidecar's CPU is in millicores and its memory in
 // Mi. The pre-fill and the smallest value a field offers must be valid
-// quantities. The disk has no pre-fill: persistence is opt-in.
+// quantities. The disk has no pre-fill: persistence is opt-in. None of them
+// is required.
 func TestUIResourceFieldsAreQuantities(t *testing.T) {
 	units := map[string]map[string]string{
 		common.ComponentEngine:     {"cpu": "", "memory": "Gi", "size": "Gi"},
@@ -107,10 +108,24 @@ func TestUIResourceFieldsAreQuantities(t *testing.T) {
 			assert.Equal(t, label, params["unitLabel"], path)
 		}
 
+		// Absent resources mean no limits (the exporter's: its constant
+		// limits) and an absent disk no persistence, so the form requires
+		// none of them: a required one would also keep it from editing an
+		// Instance that leaves the field out.
+		rules := []any{validation}
+		if modes, ok := validation["modes"].(map[string]any); ok {
+			for _, mode := range modes {
+				rules = append(rules, mode)
+			}
+		}
+		for _, rule := range rules {
+			r, _ := rule.(map[string]any)
+			assert.NotEqual(t, true, r["required"], "%s may be absent, so the form must not require it", path)
+		}
+
 		values := []any{validation["min"]}
 		if kind == "size" {
 			assert.NotContains(t, params, "defaultValue", "%s: persistence is opt-in", path)
-			assert.NotContains(t, validation, "required", "%s: persistence is opt-in", path)
 		} else {
 			values = append(values, params["defaultValue"])
 		}
