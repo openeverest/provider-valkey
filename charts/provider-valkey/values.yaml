@@ -126,7 +126,8 @@ openeverest:
 # provider.name. The resource is named '<provider.shortName>-<name>'. Presets
 # are cluster-scoped, so they must not reference namespaced objects such as
 # Secrets. The label openeverest.io/default-preset: "true" makes a preset the
-# one the CLI and the UI pick for its topology: at most one per topology.
+# one the CLI and the UI pick for its topology: at most one per topology, and
+# it must set spec.topology.type.
 presets:
     - name: dev
       enabled: true

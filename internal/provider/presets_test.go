@@ -93,6 +93,7 @@ func defaultPresets(t *testing.T) map[string]*corev1alpha1.Instance {
 		}
 		require.NotNil(t, in.Spec.Topology, "preset %s names its topology", name)
 		topology := in.Spec.Topology.Type
+		require.NotEmpty(t, topology, "preset %s names its topology", name)
 		require.NotContains(t, defaults, topology, "two default presets for the %s topology", topology)
 		defaults[topology] = in
 	}
