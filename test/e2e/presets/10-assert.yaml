@@ -12,6 +12,8 @@ spec:
     limits:
       cpu: "1"
       memory: 2Gi
+  config:
+    maxmemory: "1610612736"
   persistence:
     size: 10Gi
 ---

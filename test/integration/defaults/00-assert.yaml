@@ -1,7 +1,7 @@
 # One shard for replication, and for an Instance without a topology, and 3
 # for cluster: each a primary and one replica, limited to 1 CPU and 2Gi, on a
 # 10Gi volume deleted with the Instance, the members of a shard preferring
-# separate nodes. Without the monitoring component or a monitoring
+# separate nodes, and the dataset capped at 75% of the memory limit. Without the monitoring component or a monitoring
 # destination, no exporter runs.
 apiVersion: valkey.io/v1alpha1
 kind: ValkeyCluster
@@ -15,6 +15,9 @@ spec:
       cpu: "1"
       memory: 2Gi
     (requests == null): true
+  # 75% of the memory limit; maxmemory-policy keeps Valkey's noeviction.
+  config:
+    maxmemory: "1610612736"
   persistence:
     size: 10Gi
     reclaimPolicy: Delete
@@ -48,6 +51,9 @@ spec:
       cpu: "1"
       memory: 2Gi
     (requests == null): true
+  # 75% of the memory limit; maxmemory-policy keeps Valkey's noeviction.
+  config:
+    maxmemory: "1610612736"
   persistence:
     size: 10Gi
     reclaimPolicy: Delete
@@ -81,6 +87,9 @@ spec:
       cpu: "1"
       memory: 2Gi
     (requests == null): true
+  # 75% of the memory limit; maxmemory-policy keeps Valkey's noeviction.
+  config:
+    maxmemory: "1610612736"
   persistence:
     size: 10Gi
     reclaimPolicy: Delete
