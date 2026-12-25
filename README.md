@@ -40,7 +40,7 @@ lifecycle work is delegated to the operator.
 
 | provider-valkey | OpenEverest | valkey-operator | Kubernetes |
 |---|---|---|---|
-| `0.3.x` | `2.0.0-alpha.2` | `0.10.0` | `1.32` – `1.33` |
+| `0.3.x` | `2.0.0-alpha.2` | `0.10.0` | `1.35+` |
 | `0.2.x` | `2.0.0-alpha.1` | `0.9.0` | `1.31` – `1.33` |
 | `0.1.x` | `>= 2.0.0` | `0.6.0` | `1.30` – `1.33` |
 
