@@ -1,11 +1,5 @@
 # provider-valkey
 
-> [!WARNING]
-> **Pre-alpha.** OpenEverest v2 and this provider are under active development. CRD schemas,
-> chart values and defaults change frequently, including in breaking ways, and there is no
-> supported upgrade path between versions yet. Not for production use.
-
-[![Status](https://img.shields.io/badge/status-pre--alpha-orange)](https://github.com/openeverest/openeverest)
 [![CI](https://github.com/openeverest/provider-valkey/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/openeverest/provider-valkey/actions/workflows/ci.yaml)
 [![Release](https://img.shields.io/github/v/release/openeverest/provider-valkey)](https://github.com/openeverest/provider-valkey/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/openeverest/provider-valkey.svg)](https://pkg.go.dev/github.com/openeverest/provider-valkey)
@@ -46,7 +40,7 @@ lifecycle work is delegated to the operator.
 
 | provider-valkey | OpenEverest | valkey-operator | Kubernetes |
 |---|---|---|---|
-| `0.3.x` | `2.0.0-alpha.2` | `0.10.0` | `1.32` – `1.33` |
+| `0.3.x` | `2.0.0-alpha.2` | `0.10.0` | `1.35+` |
 | `0.2.x` | `2.0.0-alpha.1` | `0.9.0` | `1.31` – `1.33` |
 | `0.1.x` | `>= 2.0.0` | `0.6.0` | `1.30` – `1.33` |
 
