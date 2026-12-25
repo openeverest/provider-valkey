@@ -15,6 +15,9 @@ spec:
     engine:
       type: valkey
       replicas: 1
+      # No operator runs to delete the volumes of the simulated nodes.
+      parameters:
+        storageReclaimPolicy: Retain
       resources:
         limits:
           cpu: "1"

@@ -92,15 +92,22 @@ func (p *Provider) Sync(c *controller.Context) error {
 
 // Cleanup deletes the ValkeyCluster resource. Owner references normally handle
 // garbage collection, but the delete is issued explicitly to be safe. The
-// scrape resources of earlier releases go too: the VMPodScrapes the
-// VictoriaMetrics Operator converted from PodMonitors have no owner.
+// data PVCs are deleted unless storageReclaimPolicy is Retain. The scrape
+// resources of earlier releases go too: the VMPodScrapes the VictoriaMetrics
+// Operator converted from PodMonitors have no owner.
 func (p *Provider) Cleanup(c *controller.Context) error {
 	l := log.FromContext(c.Context())
 	l.Info("Cleaning up instance", "name", c.Name())
 
+	if err := syncReclaimPolicy(c); err != nil {
+		return err
+	}
 	vc := &valkeyv1alpha1.ValkeyCluster{ObjectMeta: c.ObjectMeta(c.Name())}
 	if err := c.Delete(vc); err != nil {
 		return err
 	}
-	return deleteLegacyScrapes(c)
+	if err := deleteLegacyScrapes(c); err != nil {
+		return err
+	}
+	return waitForVolumeDeletion(c)
 }

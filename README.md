@@ -69,7 +69,7 @@ Stateful workloads additionally report:
 
 | Capability | Status | Notes |
 |---|---|---|
-| Persistent storage | ✅ | Per-component `storage.size` |
+| Persistent storage | ✅ | Per-component `storage.size`; volumes are deleted with the `Instance` unless [retained](#data-retention) |
 | Storage expansion | ❌ | |
 | Backups (on demand) | ❌ | |
 | Backups (scheduled) | ❌ | |
@@ -139,6 +139,13 @@ helm pull oci://ghcr.io/openeverest/charts/provider-valkey --version <chart-vers
 tar -xzf provider-valkey/charts/valkey-operator-*.tgz -O valkey-operator/crds/ \
   | kubectl apply --server-side --force-conflicts -f -
 ```
+
+**Data volumes are now deleted with the `Instance`.** Earlier releases kept the PVCs when an
+`Instance` was deleted. From this release they are deleted, also for existing instances and for
+nodes removed by scaling in, unless `storageReclaimPolicy` is `Retain`
+(see [Data retention](#data-retention)). Set it on the instances whose volumes you want to
+keep, right after upgrading and before deleting or scaling them in. Volumes left behind earlier
+are not touched.
 
 Upgrading to valkey-operator `0.7.x` rolls every Valkey pod once, and `cluster-node-timeout`
 moves to the Valkey default of 15 seconds unless set via
@@ -316,6 +323,42 @@ against it. `cluster` clients connect to the headless `valkey-<instance>` Servic
 cluster-aware. TLS instances created before the primary Service existed keep the headless
 Service in their connection details, because their certificate does not cover the new name;
 regenerate their TLS material (see below) to switch.
+
+## Data retention
+
+Deleting an `Instance` deletes its data volumes (PVCs). To keep them, set
+`storageReclaimPolicy` on the engine (**Data on deletion** in the UI), at creation or any time
+before the deletion:
+
+```yaml
+spec:
+  components:
+    engine:
+      parameters:
+        storageReclaimPolicy: Retain   # default: Delete
+```
+
+With `Delete`, the `Instance` stays until its volumes are gone, which needs the valkey-operator
+to be running.
+
+**Starting again on kept volumes.** Create an `Instance` with the same name in the same
+namespace, with the same topology, number of shards and replicas, once the old pods are gone,
+and set `Retain` on it too: with the default, deleting it deletes the volumes it picked up.
+The volumes hold the data and each node's cluster identity and hash slots. Use the same Valkey
+version or a newer one, and at least the same storage size. No Secret of the old `Instance` is
+needed: the new one gets a new password and, with the provider's own CA, new certificates, so
+clients must read the connection details again. Data written since the last snapshot can be
+lost if a pod is killed before it saves on shutdown.
+
+**Cleaning up kept volumes.** Nothing else deletes them, and an `Instance` that reuses the name
+picks them up. To discard the data:
+
+```bash
+kubectl -n <namespace> delete pvc -l valkey.io/cluster=<instance>
+```
+
+Scaling in also removes nodes: with `Delete` their volumes are deleted at once, with `Retain`
+they stay (and are not removed by a later deletion with `Delete`).
 
 ## Presets
 
@@ -578,7 +621,7 @@ code generation, and the backup/restore interfaces are documented once for all p
   (`make install-test-crds`). The admission suite needs the provider installed from the chart as `provider-valkey` in
   `provider-system`, so `make test-integration` skips it; run it with
   `make test-integration-admission`.
-- **E2E tests** — suites under [test/e2e/](test/e2e/) (`presets`, `monitoring`) and the admission suite,
+- **E2E tests** — suites under [test/e2e/](test/e2e/) (`presets`, `monitoring`, `retention`) and the admission suite,
   which need the provider installed from its chart, with the valkey-operator, and the
   OpenEverest controller running:
 
@@ -595,6 +638,7 @@ code generation, and the backup/restore interfaces are documented once for all p
   make test-integration-admission
   make test-e2e-presets
   make test-e2e-monitoring
+  make test-e2e-retention
   ```
 - **CI** — `.github/workflows/ci.yaml` runs lint, build, unit tests, and generated-file
   verification; `.github/workflows/integration-test.yaml` runs the integration suites;

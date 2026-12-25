@@ -195,6 +195,10 @@ test-e2e-presets: ## Run the ClusterInstancePreset e2e suite (provider from the 
 test-e2e-monitoring: ## Run the monitoring contract e2e suite (provider from the chart, OpenEverest controller running).
 	. ./test/vars.sh && chainsaw test --config ./test/e2e/.chainsaw.yaml ./test/e2e/monitoring
 
+.PHONY: test-e2e-retention
+test-e2e-retention: ## Run the storage retention e2e suite (provider from the chart, OpenEverest controller running).
+	. ./test/vars.sh && chainsaw test --config ./test/e2e/.chainsaw.yaml ./test/e2e/retention
+
 .PHONY: load-image
 load-image: ## Import the provider image (IMG) into the k3d cluster.
 	k3d image import $(IMG) -c $(K3D_CLUSTER_NAME)

@@ -35,6 +35,13 @@ spec:
                 "maxmemory" or "maxmemory-policy"). Keys must be lowercase; the operator
                 rejects reserved keys such as port and operator-managed TLS settings.
               type: object
+            storageReclaimPolicy:
+              description: |-
+                StorageReclaimPolicy controls what happens to the data volumes (PVCs)
+                when the Instance is deleted: "Delete" (default) removes them, and also
+                the volume of a node removed by scaling in; "Retain" keeps them, so an
+                Instance of the same name and layout starts on the data again.
+              type: string
           type: object
       type: valkey
     monitoring:
@@ -335,6 +342,17 @@ spec:
                     disabled: true
               path: spec.components.engine.storage.storageClass
               uiType: select
+            storageReclaimPolicy:
+              fieldParams:
+                defaultValue: Delete
+                label: Data on deletion
+                options:
+                  - label: Keep (Retain)
+                    value: Retain
+                  - label: Delete
+                    value: Delete
+              path: spec.components.engine.parameters.storageReclaimPolicy
+              uiType: select
             tls:
               fieldParams:
                 defaultValue: requireTLS
@@ -352,6 +370,7 @@ spec:
               uiType: select
           componentsOrder:
             - storageClass
+            - storageReclaimPolicy
             - tls
             - certificates
             - clientAuth
@@ -612,6 +631,17 @@ spec:
                     disabled: true
               path: spec.components.engine.storage.storageClass
               uiType: select
+            storageReclaimPolicy:
+              fieldParams:
+                defaultValue: Delete
+                label: Data on deletion
+                options:
+                  - label: Keep (Retain)
+                    value: Retain
+                  - label: Delete
+                    value: Delete
+              path: spec.components.engine.parameters.storageReclaimPolicy
+              uiType: select
             tls:
               fieldParams:
                 defaultValue: requireTLS
@@ -629,6 +659,7 @@ spec:
               uiType: select
           componentsOrder:
             - storageClass
+            - storageReclaimPolicy
             - tls
             - certificates
             - clientAuth
