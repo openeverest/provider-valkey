@@ -1,11 +1,5 @@
 # provider-valkey
 
-> [!WARNING]
-> **Pre-alpha.** OpenEverest v2 and this provider are under active development. CRD schemas,
-> chart values and defaults change frequently, including in breaking ways, and there is no
-> supported upgrade path between versions yet. Not for production use.
-
-[![Status](https://img.shields.io/badge/status-pre--alpha-orange)](https://github.com/openeverest/openeverest)
 [![CI](https://github.com/openeverest/provider-valkey/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/openeverest/provider-valkey/actions/workflows/ci.yaml)
 [![Release](https://img.shields.io/github/v/release/openeverest/provider-valkey)](https://github.com/openeverest/provider-valkey/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/openeverest/provider-valkey.svg)](https://pkg.go.dev/github.com/openeverest/provider-valkey)
