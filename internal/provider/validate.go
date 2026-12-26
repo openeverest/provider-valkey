@@ -63,6 +63,7 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 	errs = append(errs, validateStorageReclaimPolicy(instance)...)
 	tlsErrs, warnings := validateTLS(&in.Provider.Spec, instance)
 	errs = append(errs, tlsErrs...)
+	warnings = append(warnings, reclaimPolicyWarnings(instance)...)
 	errs = append(errs, validateTLSTransition(instance, in.Old)...)
 	// Reconciliation validates a stored Instance without an Old object.
 	// Do not block it from reconciling what an earlier release accepted:
@@ -102,6 +103,25 @@ func validateStorageReclaimPolicy(in *corev1alpha1.Instance) field.ErrorList {
 	}
 	path := componentsPath.Key(common.ComponentEngine).Child("parameters", "storageReclaimPolicy")
 	return field.ErrorList{field.NotSupported(path, cfg.StorageReclaimPolicy, supported)}
+}
+
+// reclaimPolicyWarnings warns that storageReclaimPolicy: Retain has no effect
+// on an Instance without storage.size: it runs without persistence, so it has
+// no volumes to keep. A warning rather than an error, since the policy is
+// harmless there.
+func reclaimPolicyWarnings(in *corev1alpha1.Instance) []string {
+	engine := in.Spec.Components[common.ComponentEngine]
+	if engine.Storage != nil && !engine.Storage.Size.IsZero() {
+		return nil
+	}
+	var cfg components.ValkeyEngineConfig
+	if engine.Parameters == nil || json.Unmarshal(engine.Parameters.Raw, &cfg) != nil ||
+		!strings.EqualFold(cfg.StorageReclaimPolicy, string(valkeyv1alpha1.PersistenceReclaimPolicyRetain)) {
+		return nil
+	}
+	path := componentsPath.Key(common.ComponentEngine).Child("parameters", "storageReclaimPolicy")
+	return []string{fmt.Sprintf("%s: Retain has no effect without storage.size: the instance keeps its data "+
+		"in memory only, so it has no volumes to keep", path)}
 }
 
 // componentsResources returns the resources of every component, by name.

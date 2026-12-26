@@ -198,6 +198,25 @@ func TestValidate(t *testing.T) {
 			mutate: engineParameters(`{"storageReclaimPolicy":"Delete"}`),
 		},
 		{
+			name: "Retain without storage warns", fixture: replicationFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				engineParameters(`{"storageReclaimPolicy":"Retain"}`)(in)
+				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil })(in)
+			},
+			warns: true,
+		},
+		{
+			name: "Retain with storage", fixture: replicationFixture,
+			mutate: engineParameters(`{"storageReclaimPolicy":"Retain"}`),
+		},
+		{
+			name: "Delete without storage", fixture: replicationFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				engineParameters(`{"storageReclaimPolicy":"Delete"}`)(in)
+				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil })(in)
+			},
+		},
+		{
 			name: "unknown storage reclaim policy", fixture: replicationFixture,
 			mutate: engineParameters(`{"storageReclaimPolicy":"Recycle"}`),
 			want:   []string{"spec.components[engine].parameters.storageReclaimPolicy"},
