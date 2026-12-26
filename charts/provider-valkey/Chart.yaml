@@ -22,4 +22,4 @@ dependencies:
     repository: https://valkey.io/valkey-helm/
     condition: operator.enabled
 annotations:
-  openeverest.io/contract-version: "2.0.0-alpha.2"
+  openeverest.io/contract-version: "2.0.0-alpha.2.next"
