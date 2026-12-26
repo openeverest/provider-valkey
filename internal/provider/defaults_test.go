@@ -152,6 +152,8 @@ func TestShapeDefaultsMatchTopologiesAndPresets(t *testing.T) {
 			assertQuantity(t, preset.Resources.Limits[corev1.ResourceCPU], form, "spec.components.engine.resources.limits.cpu")
 			assertQuantity(t, preset.Resources.Limits[corev1.ResourceMemory], form, "spec.components.engine.resources.limits.memory")
 			assert.NotContains(t, form, "spec.components.engine.storage.size", "persistence is opt-in, so the form pre-fills no disk")
+			assert.Equal(t, string(storageReclaimPolicy(&corev1alpha1.Instance{})), form["spec.components.engine.parameters.storageReclaimPolicy"],
+				"the form pre-fills what an unset storageReclaimPolicy means")
 			assertQuantity(t, exporterResources.Limits[corev1.ResourceCPU], form, "spec.components.monitoring.resources.limits.cpu")
 			assertQuantity(t, exporterResources.Limits[corev1.ResourceMemory], form, "spec.components.monitoring.resources.limits.memory")
 			if name == common.TopologyCluster {

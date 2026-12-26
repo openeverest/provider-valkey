@@ -347,6 +347,7 @@ spec:
             storageReclaimPolicy:
               fieldParams:
                 defaultValue: Delete
+                helperText: Whether the data volumes are kept or deleted when the instance is deleted. Without a disk the data is in memory only, so there is nothing to keep.
                 label: Data on deletion
                 options:
                   - label: Keep (Retain)
@@ -639,6 +640,7 @@ spec:
             storageReclaimPolicy:
               fieldParams:
                 defaultValue: Delete
+                helperText: Whether the data volumes are kept or deleted when the instance is deleted. Without a disk the data is in memory only, so there is nothing to keep.
                 label: Data on deletion
                 options:
                   - label: Keep (Retain)

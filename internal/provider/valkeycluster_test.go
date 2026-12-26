@@ -125,7 +125,7 @@ func TestBuildClusterSpecEngineResources(t *testing.T) {
 func TestBuildClusterSpecEnginePersistence(t *testing.T) {
 	fast := "fast"
 	// volume is what Sync applies: the size and class asked for, and the
-	// volumes deleted with the Instance.
+	// volumes deleted with the Instance unless it asks to retain them.
 	volume := func(size string, class *string) *valkeyv1alpha1.PersistenceSpec {
 		return &valkeyv1alpha1.PersistenceSpec{
 			Size:             resource.MustParse(size),
@@ -133,6 +133,11 @@ func TestBuildClusterSpecEnginePersistence(t *testing.T) {
 			ReclaimPolicy:    valkeyv1alpha1.PersistenceReclaimPolicyDelete,
 		}
 	}
+	kept := func(p *valkeyv1alpha1.PersistenceSpec) *valkeyv1alpha1.PersistenceSpec {
+		p.ReclaimPolicy = valkeyv1alpha1.PersistenceReclaimPolicyRetain
+		return p
+	}
+	const retainParameters = `{"storageReclaimPolicy":"Retain"}`
 	ephemeral := healthyCluster(1, func(vc *valkeyv1alpha1.ValkeyCluster) { vc.Spec.Persistence = nil })
 	retained := healthyCluster(1, func(vc *valkeyv1alpha1.ValkeyCluster) {
 		vc.Spec.Persistence = &valkeyv1alpha1.PersistenceSpec{
@@ -142,12 +147,17 @@ func TestBuildClusterSpecEnginePersistence(t *testing.T) {
 		}
 	})
 	tests := []struct {
-		name    string
-		storage *corev1alpha1.Storage
-		live    *valkeyv1alpha1.ValkeyCluster
-		want    *valkeyv1alpha1.PersistenceSpec
+		name       string
+		storage    *corev1alpha1.Storage
+		parameters string
+		live       *valkeyv1alpha1.ValkeyCluster
+		want       *valkeyv1alpha1.PersistenceSpec
 	}{
 		{name: "unset"},
+		// No volumes, so nothing to retain: still no persistence.
+		{name: "unset, asking to retain", parameters: retainParameters},
+		{name: "storage class only, asking to retain", storage: &corev1alpha1.Storage{StorageClass: &fast}, parameters: retainParameters},
+		{name: "size set, asking to retain", storage: &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: &fast}, parameters: retainParameters, want: kept(volume("20Gi", &fast))},
 		{name: "empty", storage: &corev1alpha1.Storage{}},
 		{name: "storage class only", storage: &corev1alpha1.Storage{StorageClass: &fast}},
 		{name: "size set", storage: &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: &fast}, want: volume("20Gi", &fast)},
@@ -164,6 +174,7 @@ func TestBuildClusterSpecEnginePersistence(t *testing.T) {
 		// ValidateReferences rejects removing the size; the cluster keeps its
 		// volumes rather than fail every Sync.
 		{name: "unset on a cluster with a volume", live: retained, want: volume("20Gi", &fast)},
+		{name: "unset on a cluster with a volume, asking to retain", live: retained, parameters: retainParameters, want: kept(volume("20Gi", &fast))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -171,6 +182,9 @@ func TestBuildClusterSpecEnginePersistence(t *testing.T) {
 			engine := in.Spec.Components[common.ComponentEngine]
 			engine.Storage = tt.storage
 			in.Spec.Components[common.ComponentEngine] = engine
+			if tt.parameters != "" {
+				engineParameters(tt.parameters)(in)
+			}
 			var objs []client.Object
 			if tt.live != nil {
 				objs = append(objs, tt.live)

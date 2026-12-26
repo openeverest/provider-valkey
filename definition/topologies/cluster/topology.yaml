@@ -172,6 +172,7 @@ ui:
           path: spec.components.engine.parameters.storageReclaimPolicy
           fieldParams:
             label: Data on deletion
+            helperText: Whether the data volumes are kept or deleted when the instance is deleted. Without a disk the data is in memory only, so there is nothing to keep.
             defaultValue: Delete
             options:
               - label: Keep (Retain)

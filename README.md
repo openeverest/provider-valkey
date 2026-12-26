@@ -423,7 +423,8 @@ spec:
 ```
 
 With `Delete`, the `Instance` stays until its volumes are gone, which needs the valkey-operator
-to be running.
+to be running. An `Instance` without `storage.size` has no volumes: `Retain` has no effect on
+it, and the provider says so in a warning.
 
 **Starting again on kept volumes.** Create an `Instance` with the same name in the same
 namespace, with the same topology, number of shards and replicas, once the old pods are gone,
