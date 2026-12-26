@@ -460,9 +460,11 @@ bundle (`9.0`):
 | `valkey-prod-cluster` | `cluster` | 3 shards × (primary + 1 replica), 2 CPU / 4Gi, 25Gi disk |
 
 A preset with `default: true` is the default preset of its topology, the one the UI's create
-form and `everestctl` start from; the chart marks one per topology. It takes effect once the
-provider names it in the Provider's `topologies.<name>.defaultPreset`, which needs an
-OpenEverest core release with that field.
+form and `everestctl` start from; the chart marks one per topology and names it in the
+Provider's `spec.topologies.<name>.defaultPreset`. Moving `default: true` to another preset of
+the topology moves the default. The chart fails to render when a default preset names no
+topology, or a topology the provider does not have, or when two are the default for one
+topology.
 
 Change, add or disable them under `presets` in
 [charts/provider-valkey/values.yaml](charts/provider-valkey/values.yaml). Each entry has a
