@@ -359,10 +359,14 @@ spec:
                     disabled: true
               path: spec.components.engine.storage.storageClass
               uiType: select
+              validation:
+                celExpressions:
+                  - celExpr: '!has(spec.components.engine.storage) || !has(spec.components.engine.storage.type) || spec.components.engine.storage.type != ''Ephemeral'' || !has(spec.components.engine.storage.storageClass) || spec.components.engine.storage.storageClass == '''''
+                    message: In memory only keeps no volume, so it takes no storage class
             storageReclaimPolicy:
               fieldParams:
                 defaultValue: Delete
-                helperText: Whether the data volumes are kept or deleted when the instance is deleted. Without a disk the data is in memory only, so there is nothing to keep.
+                helperText: Whether the data volumes are kept or deleted when the instance is deleted. In memory only, there are no volumes to keep.
                 label: Data on deletion
                 options:
                   - label: Keep (Retain)
@@ -503,12 +507,15 @@ spec:
                     min: 0.1
                 disk:
                   fieldParams:
-                    helperText: Leave empty to keep the data in memory only. Persistence can only be set when the instance is created.
+                    helperText: The volume of each node, with persistent storage. It can grow but not shrink.
                     label: Disk
                     unit: Gi
                   path: spec.components.engine.storage.size
                   uiType: quantity
                   validation:
+                    celExpressions:
+                      - celExpr: '!has(spec.components.engine.storage) || !has(spec.components.engine.storage.type) || spec.components.engine.storage.type != ''Ephemeral'' || !has(spec.components.engine.storage.size)'
+                        message: 'Leave the disk empty: in memory only keeps no volume'
                     int: true
                     min: 1
                     modes:
@@ -516,6 +523,10 @@ spec:
                         celExpressions:
                           - celExpr: '!has(original.spec.components.engine.storage) || !has(original.spec.components.engine.storage.size) || (has(spec.components.engine.storage) && has(spec.components.engine.storage.size) && double(spec.components.engine.storage.size) >= double(original.spec.components.engine.storage.size))'
                             message: Disk size cannot be decreased or removed
+                      new:
+                        celExpressions:
+                          - celExpr: has(spec.components.engine.storage) && ((has(spec.components.engine.storage.type) && spec.components.engine.storage.type == 'Ephemeral') || has(spec.components.engine.storage.size))
+                            message: Set the disk size of persistent storage
                 memory:
                   fieldParams:
                     defaultValue: 2
@@ -530,9 +541,25 @@ spec:
                       - celExpr: '!has(spec.components.engine.resources) || !has(spec.components.engine.resources.limits) || !has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.limits.memory)'
                         message: 'Set a memory limit too: a CPU limit alone isn''t accepted'
                     min: 0.128
+                storageType:
+                  fieldParams:
+                    defaultValue: Ephemeral
+                    helperText: In memory only, a node that restarts with no replica to resync from comes back empty. Can't be changed after the instance is created.
+                    label: Storage
+                    modes:
+                      edit:
+                        disabled: true
+                    options:
+                      - label: In memory only
+                        value: Ephemeral
+                      - label: Persistent disk
+                        value: Persistent
+                  path: spec.components.engine.storage.type
+                  uiType: select
               componentsOrder:
                 - cpu
                 - memory
+                - storageType
                 - disk
               groupType: line
               uiType: group
@@ -652,10 +679,14 @@ spec:
                     disabled: true
               path: spec.components.engine.storage.storageClass
               uiType: select
+              validation:
+                celExpressions:
+                  - celExpr: '!has(spec.components.engine.storage) || !has(spec.components.engine.storage.type) || spec.components.engine.storage.type != ''Ephemeral'' || !has(spec.components.engine.storage.storageClass) || spec.components.engine.storage.storageClass == '''''
+                    message: In memory only keeps no volume, so it takes no storage class
             storageReclaimPolicy:
               fieldParams:
                 defaultValue: Delete
-                helperText: Whether the data volumes are kept or deleted when the instance is deleted. Without a disk the data is in memory only, so there is nothing to keep.
+                helperText: Whether the data volumes are kept or deleted when the instance is deleted. In memory only, there are no volumes to keep.
                 label: Data on deletion
                 options:
                   - label: Keep (Retain)
@@ -781,12 +812,15 @@ spec:
                     min: 0.1
                 disk:
                   fieldParams:
-                    helperText: Leave empty to keep the data in memory only. Persistence can only be set when the instance is created.
+                    helperText: The volume of each node, with persistent storage. It can grow but not shrink.
                     label: Disk
                     unit: Gi
                   path: spec.components.engine.storage.size
                   uiType: quantity
                   validation:
+                    celExpressions:
+                      - celExpr: '!has(spec.components.engine.storage) || !has(spec.components.engine.storage.type) || spec.components.engine.storage.type != ''Ephemeral'' || !has(spec.components.engine.storage.size)'
+                        message: 'Leave the disk empty: in memory only keeps no volume'
                     int: true
                     min: 1
                     modes:
@@ -794,6 +828,10 @@ spec:
                         celExpressions:
                           - celExpr: '!has(original.spec.components.engine.storage) || !has(original.spec.components.engine.storage.size) || (has(spec.components.engine.storage) && has(spec.components.engine.storage.size) && double(spec.components.engine.storage.size) >= double(original.spec.components.engine.storage.size))'
                             message: Disk size cannot be decreased or removed
+                      new:
+                        celExpressions:
+                          - celExpr: has(spec.components.engine.storage) && ((has(spec.components.engine.storage.type) && spec.components.engine.storage.type == 'Ephemeral') || has(spec.components.engine.storage.size))
+                            message: Set the disk size of persistent storage
                 memory:
                   fieldParams:
                     defaultValue: 2
@@ -808,9 +846,25 @@ spec:
                       - celExpr: '!has(spec.components.engine.resources) || !has(spec.components.engine.resources.limits) || !has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.limits.memory)'
                         message: 'Set a memory limit too: a CPU limit alone isn''t accepted'
                     min: 0.128
+                storageType:
+                  fieldParams:
+                    defaultValue: Ephemeral
+                    helperText: In memory only, a node that restarts with no replica to resync from comes back empty. Can't be changed after the instance is created.
+                    label: Storage
+                    modes:
+                      edit:
+                        disabled: true
+                    options:
+                      - label: In memory only
+                        value: Ephemeral
+                      - label: Persistent disk
+                        value: Persistent
+                  path: spec.components.engine.storage.type
+                  uiType: select
               componentsOrder:
                 - cpu
                 - memory
+                - storageType
                 - disk
               groupType: line
               uiType: group
