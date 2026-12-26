@@ -121,18 +121,20 @@ openeverest:
     # argocd.argoproj.io/sync-wave: "-1"
 
 # -- ClusterInstancePresets the chart installs, offered in the UI's create
-# wizard. Each preset has a 'name', 'enabled', optional 'labels' and a 'spec':
-# the Instance spec it creates, without providerRef, which the chart sets to
-# provider.name. The resource is named '<provider.shortName>-<name>'. Presets
-# are cluster-scoped, so they must not reference namespaced objects such as
-# Secrets. The label openeverest.io/default-preset: "true" makes a preset the
-# one the CLI and the UI pick for its topology: at most one per topology, and
-# it must set spec.topology.type.
+# wizard. Each preset has a 'name', 'enabled', optional 'default' and a
+# 'spec': the Instance spec it creates, without providerRef, which the chart
+# sets to provider.name. The resource is named '<provider.shortName>-<name>'.
+# Presets are cluster-scoped, so they must not reference namespaced objects
+# such as Secrets.
+# 'default: true' makes a preset the default preset for its topology, the one
+# the CLI and the UI start from: at most one per topology, and it must set
+# spec.topology.type. It takes effect once the provider names it in the
+# Provider's topologies.<name>.defaultPreset, which needs an OpenEverest core
+# release with that field; until then the chart only checks these rules.
 presets:
     - name: dev
       enabled: true
-      labels:
-        openeverest.io/default-preset: "true"
+      default: true
       spec:
         version: "9.0"
         topology:
@@ -148,8 +150,7 @@ presets:
                 memory: 2Gi
     - name: dev-cluster
       enabled: true
-      labels:
-        openeverest.io/default-preset: "true"
+      default: true
       spec:
         version: "9.0"
         topology:

@@ -1,12 +1,12 @@
 {{- $defaults := dict }}
 {{- range $preset := .Values.presets }}
-{{- if and $preset.enabled (eq (toString (get ($preset.labels | default dict) "openeverest.io/default-preset")) "true") }}
+{{- if and $preset.enabled $preset.default }}
 {{- $topology := dig "topology" "type" "" ($preset.spec | default dict) }}
 {{- if not $topology }}
 {{- fail (printf "preset %s is a default preset but sets no spec.topology.type: clients pick the default by provider and topology, so a default preset must name its topology" $preset.name) }}
 {{- end }}
 {{- if hasKey $defaults $topology }}
-{{- fail (printf "presets %s and %s are both the default for topology %q: label at most one openeverest.io/default-preset" (get $defaults $topology) $preset.name $topology) }}
+{{- fail (printf "presets %s and %s are both the default for topology %q: set default on at most one" (get $defaults $topology) $preset.name $topology) }}
 {{- end }}
 {{- $_ := set $defaults $topology $preset.name }}
 {{- end }}
@@ -21,9 +21,6 @@ metadata:
   labels:
     {{- include "provider-valkey.labels" $ | nindent 4 }}
     app.kubernetes.io/component: preset
-    {{- with $preset.labels }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
   annotations:
     {{- include "openeverest.contract.annotations" $ | nindent 4 }}
 spec:
