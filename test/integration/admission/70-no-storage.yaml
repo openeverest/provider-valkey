@@ -1,0 +1,18 @@
+# Absent storage no longer means in memory (spec 015 D-10): a new Instance
+# must set the engine's storage.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-valkey-storage
+spec:
+  providerRef:
+    name: valkey
+  topology:
+    type: replication
+  parameters:
+    tls:
+      mode: disabled
+  components:
+    engine:
+      type: valkey
+      replicas: 0

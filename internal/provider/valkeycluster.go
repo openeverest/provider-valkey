@@ -36,8 +36,9 @@ import (
 
 // The shape an Instance that leaves it out gets (spec 015). Capacity is never
 // defaulted: without resources the Valkey server has no requests or limits,
-// and without storage.size it runs without persistence. These must match the
-// defaults: blocks in definition/topologies and the default presets, which
+// and storage is required, storage.type Ephemeral to run without
+// persistence. These must match the defaults: blocks in
+// definition/topologies and the default presets, which
 // TestShapeDefaultsMatchTopologiesAndPresets checks.
 const (
 	// defaultClusterShards is used for the cluster topology when the user does
@@ -327,17 +328,19 @@ func componentResources(component corev1alpha1.ComponentSpec, fallback corev1.Re
 }
 
 // enginePersistence returns the volume of every Valkey node: with
-// storage.size, persistence of that size; without it, none, so the cluster
-// runs in valkey-operator's ephemeral mode and keeps its data only in memory.
+// storage.type Persistent, persistence of storage.size; with Ephemeral, none,
+// so the cluster runs in valkey-operator's ephemeral mode and keeps its data
+// only in memory. An Instance stored without storage, or with a Persistent
+// one without a size (2.0.0-alpha.2's storage: {}), runs in memory too.
 // The volumes go with the Instance unless its storageReclaimPolicy is
 // Retain: under ReclaimPolicy Delete, valkey-operator deletes a node's volume
 // with the node, on a scale-in or with the cluster.
 //
 // valkey-operator can neither add persistence to an existing cluster nor
-// remove it, which ValidateReferences rejects. Should an Instance lose its
-// size anyway, its cluster keeps the volumes it has.
+// remove it, which Validate and ValidateReferences reject. Should an
+// Instance lose its persistence anyway, its cluster keeps the volumes it has.
 func enginePersistence(c *controller.Context, engine corev1alpha1.ComponentSpec) (*valkeyv1alpha1.PersistenceSpec, error) {
-	if engine.Storage != nil && !engine.Storage.Size.IsZero() {
+	if hasPersistence(engine.Storage) {
 		return &valkeyv1alpha1.PersistenceSpec{
 			Size:             engine.Storage.Size,
 			StorageClassName: engine.Storage.StorageClass,
