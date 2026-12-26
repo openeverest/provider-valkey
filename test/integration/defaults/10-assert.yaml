@@ -1,0 +1,13 @@
+# The exporter sidecar is limited to 100m CPU and 128Mi.
+apiVersion: valkey.io/v1alpha1
+kind: ValkeyCluster
+metadata:
+  name: test-valkey-defaults-monitoring
+spec:
+  exporter:
+    enabled: true
+    resources:
+      limits:
+        cpu: 100m
+        memory: 128Mi
+      (requests == null): true

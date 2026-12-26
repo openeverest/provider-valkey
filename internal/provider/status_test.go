@@ -352,6 +352,25 @@ func TestObserve(t *testing.T) {
 			problems:  []controller.Problem{{Reason: valkeyv1alpha1.ReasonACLApplyFailed, Message: "ACL not applied on cache-0-1"}},
 		},
 		{
+			name: "a lost primary awaits manual takeover",
+			vc: healthyCluster(1,
+				withCondition(condition(valkeyv1alpha1.ConditionReady, metav1.ConditionFalse, valkeyv1alpha1.ReasonAwaitingManualTakeover, "shard 0: primary abc is unreachable", statusTestGeneration)),
+				withCondition(condition(valkeyv1alpha1.ConditionDegraded, metav1.ConditionTrue, valkeyv1alpha1.ReasonAwaitingManualTakeover, "shard 0: primary abc is unreachable", statusTestGeneration)),
+			),
+			nodes:     []valkeyv1alpha1.ValkeyNode{shardNode(0, 0, "", down), shardNode(0, 1, "replica")},
+			message:   "shard 0: primary abc is unreachable",
+			available: controller.Unavailable,
+			availWhy:  reasonNoPrimary,
+			availMsg:  "No node reports the primary role",
+			problems: []controller.Problem{{
+				Reason: valkeyv1alpha1.ReasonAwaitingManualTakeover,
+				Message: "A primary is down and no replica can take over without approval; writes to its shard fail until the primary returns. " +
+					"To promote the replica, accepting the loss of writes it has not received, check that the old primary is stopped, then run " +
+					"kubectl annotate valkeycluster cache -n team-a valkey.io/force-takeover=<failed primary's node ID> --overwrite " +
+					"(see Manual takeover in the provider README). The operator reports: shard 0: primary abc is unreachable",
+			}},
+		},
+		{
 			name: "an unschedulable pod is left to the runtime",
 			vc: healthyCluster(3,
 				withCondition(condition(valkeyv1alpha1.ConditionReady, metav1.ConditionFalse, valkeyv1alpha1.ReasonPodUnschedulable, "Pod valkey-cache-2-1-0 is unschedulable: 0/3 nodes are available", statusTestGeneration)),
@@ -497,8 +516,9 @@ func TestStatus(t *testing.T) {
 		t.Parallel()
 		got, err := New(Options{}).Status(statusContext(t, nil))
 		require.NoError(t, err)
+		// A primary and the default replica.
 		want := controller.Progressing("Waiting for the ValkeyCluster object to be created").
-			WithDesiredReplicas(common.ComponentEngine, 1)
+			WithDesiredReplicas(common.ComponentEngine, 2)
 		assert.Equal(t, want, got)
 	})
 
@@ -564,10 +584,11 @@ func TestDesiredReplicas(t *testing.T) {
 		replicas *int32
 		want     int32
 	}{
-		{name: "replication, replicas unset", topology: common.TopologyReplication, want: 1},
+		{name: "replication, replicas unset", topology: common.TopologyReplication, want: 2},
+		{name: "replication without replicas", topology: common.TopologyReplication, replicas: new(int32(0)), want: 1},
 		{name: "replication with two replicas", topology: common.TopologyReplication, replicas: new(int32(2)), want: 3},
 		{name: "cluster, shards unset", topology: common.TopologyCluster, replicas: new(int32(1)), want: 6},
-		{name: "cluster with five shards", topology: common.TopologyCluster, params: `{"numShards":5}`, want: 5},
+		{name: "cluster with five shards, replicas unset", topology: common.TopologyCluster, params: `{"numShards":5}`, want: 10},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

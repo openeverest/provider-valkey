@@ -12,6 +12,21 @@ config:
   parametersSchema: ClusterTopologyConfig
   components:
     engine:
+      # The shape an Instance that leaves it out gets; it must match the Go
+      # fallback in internal/provider/valkeycluster.go and the default preset
+      # (TestShapeDefaultsMatchTopologiesAndPresets). Capacity is never
+      # defaulted:
+      # - Without resources, or with resources: {}, the Valkey server has no
+      #   requests or limits. Resources that are set must include
+      #   limits.memory. With a memory limit and no maxmemory in the
+      #   engine's config, Sync sets maxmemory to 75% of the limit, leaving
+      #   headroom for forks and buffers; maxmemory-policy keeps Valkey's
+      #   noeviction.
+      # - Without storage.size the instance runs without persistence, in
+      #   valkey-operator's ephemeral mode. storage.size turns it on, and
+      #   can be set only when the instance is created.
+      # - Without schedulingPolicy the members of each shard prefer separate
+      #   nodes; a policy that is set replaces that, and {} sets none.
       defaults:
         replicas: 1
       supportedFields:
@@ -29,7 +44,9 @@ config:
               topologySpreadConstraints: {}
     monitoring:
       optional: true
-      # The exporter is a sidecar in the engine pods, which place it.
+      # The exporter is a sidecar in the engine pods, which place it. Without
+      # resources it gets the provider's constant limits of 100m CPU and
+      # 128Mi; resources: {} sets no requests and no limits.
       supportedFields:
         properties:
           resources: {}
@@ -93,38 +110,40 @@ ui:
               path: spec.components.engine.resources.limits.cpu
               fieldParams:
                 label: CPU
+                helperText: Leave empty for no limits.
                 defaultValue: 1
                 unitLabel: CPU
               validation:
-                required: true
                 min: 0.1
             memory:
               uiType: quantity
               path: spec.components.engine.resources.limits.memory
               fieldParams:
                 label: Memory
+                helperText: Leave empty for no limits.
                 defaultValue: 2
                 step: 0.1
                 unit: Gi
               validation:
-                required: true
                 min: 0.128
+                celExpressions:
+                  - celExpr: "!has(spec.components.engine.resources) || !has(spec.components.engine.resources.limits) || !has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.limits.memory)"
+                    message: "Set a memory limit too: a CPU limit alone isn't accepted"
             disk:
               uiType: quantity
               path: spec.components.engine.storage.size
               fieldParams:
                 label: Disk
-                defaultValue: 10
+                helperText: Leave empty to keep the data in memory only. Persistence can only be set when the instance is created.
                 unit: Gi
               validation:
-                required: true
                 int: true
                 min: 1
                 modes:
                   edit:
                     celExpressions:
-                      - celExpr: "double(spec.components.engine.storage.size) >= double(original.spec.components.engine.storage.size)"
-                        message: Disk size cannot be decreased
+                      - celExpr: "!has(original.spec.components.engine.storage) || !has(original.spec.components.engine.storage.size) || (has(spec.components.engine.storage) && has(spec.components.engine.storage.size) && double(spec.components.engine.storage.size) >= double(original.spec.components.engine.storage.size))"
+                        message: Disk size cannot be decreased or removed
           componentsOrder:
             - cpu
             - memory
@@ -144,6 +163,7 @@ ui:
             provider: storageClasses
           fieldParams:
             label: Storage class
+            helperText: "Leave empty for the cluster's default storage class."
             modes:
               edit:
                 disabled: true
@@ -152,6 +172,7 @@ ui:
           path: spec.components.engine.parameters.storageReclaimPolicy
           fieldParams:
             label: Data on deletion
+            helperText: Whether the data volumes are kept or deleted when the instance is deleted. Without a disk the data is in memory only, so there is nothing to keep.
             defaultValue: Delete
             options:
               - label: Keep (Retain)
@@ -289,7 +310,11 @@ ui:
           groupType: toggleable
           label: Expose metrics
           description: Run a metrics exporter next to every Valkey server, on the port named metrics at /metrics.
-          # Any value in the group adds the monitoring component.
+          # Any value in the group adds the monitoring component, and the
+          # toggle has no path of its own (openeverest/openeverest#4108): an
+          # empty group would switch on nothing. So the exporter limits stay
+          # required, pre-filled with the provider's constant 100m / 128Mi,
+          # unlike every other resources field.
           components:
             exporterResources:
               uiType: group

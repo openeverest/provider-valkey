@@ -10,8 +10,9 @@ package cluster
 type ClusterTopologyConfig struct {
 	// NumShards is the number of shard groups in the Valkey cluster. Each shard
 	// owns a subset of the 16384 hash slots. A Valkey cluster requires at least
-	// three primaries, so the minimum is 3.
+	// three primaries, so the minimum is 3, which is also the default.
 	// +kubebuilder:validation:Minimum=3
+	// +default=3
 	// +optional
 	NumShards int32 `json:"numShards,omitempty"`
 }
