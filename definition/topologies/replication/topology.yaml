@@ -130,6 +130,17 @@ ui:
             modes:
               edit:
                 disabled: true
+        storageReclaimPolicy:
+          uiType: select
+          path: spec.components.engine.parameters.storageReclaimPolicy
+          fieldParams:
+            label: Data on deletion
+            defaultValue: Delete
+            options:
+              - label: Keep (Retain)
+                value: Retain
+              - label: Delete
+                value: Delete
         tls:
           uiType: select
           path: spec.parameters.tls.mode
@@ -244,6 +255,7 @@ ui:
                 value: cn
       componentsOrder:
         - storageClass
+        - storageReclaimPolicy
         - tls
         - certificates
         - clientAuth

@@ -1,0 +1,165 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: retention
+spec:
+  description: |
+    Deleting an Instance with storageReclaimPolicy: Retain keeps its data
+    volumes, and an Instance of the same name starts on them with the data.
+    Unsetting it on the running Instance restores the default, which removes
+    the volumes with the Instance. Runs a 3-shard cluster, whose nodes keep
+    their identity and slots on the volumes.
+  bindings:
+    - name: instance
+      value: test-valkey-retention
+  catch:
+    - script:
+        content: |
+          kubectl -n $NAMESPACE get instance,valkeycluster,valkeynode -o yaml
+          kubectl -n $NAMESPACE get pod,pvc -o wide
+          kubectl -n $NAMESPACE get secret -o json | jq '[.items[].metadata]'
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=valkey-operator
+        tail: 100
+    - podLogs:
+        selector: valkey.io/cluster=test-valkey-retention
+        container: server
+        tail: 50
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-valkey
+        tail: 100
+  steps:
+    - name: create
+      try:
+        - apply:
+            file: 00-instance.yaml
+        - assert:
+            timeout: 10m
+            file: 00-assert.yaml
+
+    - name: write-data
+      try:
+        # chainsaw runs scripts with /bin/sh: POSIX sh only.
+        - script:
+            timeout: 5m
+            env:
+              - name: INSTANCE
+                value: ($instance)
+            content: |
+              set -eu
+              password=$(kubectl -n $NAMESPACE get secret $INSTANCE-auth -o jsonpath='{.data.default}' | base64 -d)
+              pod=$(kubectl -n $NAMESPACE get pod -l valkey.io/cluster=$INSTANCE -o jsonpath='{.items[0].metadata.name}')
+              # The server container's environment logs valkey-cli in as the operator's user.
+              write() {
+                kubectl -n $NAMESPACE exec $pod -c server -- env VALKEYCLI_AUTH="$password" sh -c '
+                  for i in $(seq 1 100); do
+                    out=$(valkey-cli --user default -c --tls --cacert /tls/ca.crt -h localhost set key:$i value-$i)
+                    [ "$out" = OK ] || { echo "set key:$i: $out"; exit 1; }
+                  done'
+              }
+              # The cluster may need a moment to take writes and the password on every node.
+              for attempt in $(seq 1 18); do
+                write && break
+                [ "$attempt" -lt 18 ] || exit 1
+                sleep 10
+              done
+              kubectl -n $NAMESPACE get pvc -l valkey.io/cluster=$INSTANCE -o json \
+                | jq -r '[.items[].metadata.uid] | sort | join(" ")' > uids
+              [ "$(wc -w < uids)" -eq 6 ] || { echo "expected 6 PVCs: $(cat uids)"; exit 1; }
+              kubectl -n $NAMESPACE create configmap volumes --from-file=uids
+              rm uids
+
+    - name: retain-keeps-volumes
+      try:
+        - script:
+            timeout: 8m
+            env:
+              - name: INSTANCE
+                value: ($instance)
+            content: |
+              set -eu
+              kubectl -n $NAMESPACE delete instance $INSTANCE --timeout=3m
+              kubectl -n $NAMESPACE wait --for=delete valkeycluster/$INSTANCE --timeout=2m
+              kubectl -n $NAMESPACE wait --for=delete valkeynode,pod -l valkey.io/cluster=$INSTANCE --timeout=3m
+              uids=$(kubectl -n $NAMESPACE get pvc -l valkey.io/cluster=$INSTANCE -o json \
+                | jq -r '[.items[] | select(.metadata.deletionTimestamp == null) | .metadata.uid] | sort | join(" ")')
+              want=$(kubectl -n $NAMESPACE get configmap volumes -o jsonpath='{.data.uids}')
+              [ "$uids" = "$want" ] || { echo "PVCs after deletion: $uids, want $want"; exit 1; }
+
+    - name: recreate-on-retained-volumes
+      try:
+        - apply:
+            file: 00-instance.yaml
+        - assert:
+            timeout: 10m
+            file: 00-assert.yaml
+        - script:
+            timeout: 6m
+            env:
+              - name: INSTANCE
+                value: ($instance)
+            content: |
+              set -eu
+              uids=$(kubectl -n $NAMESPACE get pvc -l valkey.io/cluster=$INSTANCE -o json \
+                | jq -r '[.items[].metadata.uid] | sort | join(" ")')
+              want=$(kubectl -n $NAMESPACE get configmap volumes -o jsonpath='{.data.uids}')
+              [ "$uids" = "$want" ] || { echo "PVCs after re-creation: $uids, want $want"; exit 1; }
+              # The new Instance has a new password and CA.
+              password=$(kubectl -n $NAMESPACE get secret $INSTANCE-auth -o jsonpath='{.data.default}' | base64 -d)
+              pod=$(kubectl -n $NAMESPACE get pod -l valkey.io/cluster=$INSTANCE -o jsonpath='{.items[0].metadata.name}')
+              check() {
+                kubectl -n $NAMESPACE exec $pod -c server -- env VALKEYCLI_AUTH="$password" sh -c '
+                  for i in $(seq 1 100); do
+                    out=$(valkey-cli --user default -c --tls --cacert /tls/ca.crt -h localhost get key:$i)
+                    [ "$out" = value-$i ] || { echo "get key:$i: $out"; exit 1; }
+                  done'
+              }
+              for attempt in $(seq 1 30); do
+                check && exit 0
+                sleep 10
+              done
+              exit 1
+
+    - name: unset-retain
+      try:
+        - script:
+            timeout: 8m
+            env:
+              - name: INSTANCE
+                value: ($instance)
+            content: |
+              set -eu
+              pods() {
+                kubectl -n $NAMESPACE get pod -l valkey.io/cluster=$INSTANCE -o json \
+                  | jq -r '[.items[].metadata.uid] | sort | join(" ")'
+              }
+              before=$(pods)
+              kubectl -n $NAMESPACE patch instance $INSTANCE --type=merge \
+                -p '{"spec":{"components":{"engine":{"parameters":{"storageReclaimPolicy":null}}}}}'
+              for attempt in $(seq 1 90); do
+                n=$(kubectl -n $NAMESPACE get valkeynode -l valkey.io/cluster=$INSTANCE -o json | jq '[.items[]
+                  | select(.spec.persistence.reclaimPolicy == "Delete")
+                  | select(.metadata.finalizers // [] | index("valkey.io/persistent-volume-cleanup"))] | length')
+                [ "$n" -eq 6 ] && break
+                sleep 5
+              done
+              [ "$n" -eq 6 ] || { echo "nodes with the Delete policy: $n"; exit 1; }
+              after=$(pods)
+              [ "$before" = "$after" ] || { echo "pods were replaced: $before -> $after"; exit 1; }
+
+    - name: delete-removes-volumes
+      try:
+        - script:
+            timeout: 8m
+            env:
+              - name: INSTANCE
+                value: ($instance)
+            content: |
+              set -eu
+              kubectl -n $NAMESPACE delete instance $INSTANCE --timeout=5m
+              # The Instance goes only after its volumes: no waiting here.
+              left=$(kubectl -n $NAMESPACE get pvc -l valkey.io/cluster=$INSTANCE -o name)
+              [ -z "$left" ] || { echo "PVCs left: $left"; exit 1; }

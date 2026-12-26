@@ -16,6 +16,13 @@ type ValkeyEngineConfig struct {
 	// rejects reserved keys such as port and operator-managed TLS settings.
 	// +optional
 	Config map[string]string `json:"config,omitempty"`
+
+	// StorageReclaimPolicy controls what happens to the data volumes (PVCs)
+	// when the Instance is deleted: "Delete" (default) removes them, and also
+	// the volume of a node removed by scaling in; "Retain" keeps them, so an
+	// Instance of the same name and layout starts on the data again.
+	// +optional
+	StorageReclaimPolicy string `json:"storageReclaimPolicy,omitempty"`
 }
 
 // MonitoringParameters holds the configuration of the monitoring component,

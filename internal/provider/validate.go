@@ -15,6 +15,7 @@
 package provider
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"regexp"
@@ -28,6 +29,7 @@ import (
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
 
+	"github.com/openeverest/provider-valkey/definition/components"
 	"github.com/openeverest/provider-valkey/internal/common"
 )
 
@@ -57,6 +59,7 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 	} else {
 		errs = append(errs, validateClusterName(instance, ptr.Deref(engine.Replicas, 0))...)
 	}
+	errs = append(errs, validateStorageReclaimPolicy(instance)...)
 	tlsErrs, warnings := validateTLS(&in.Provider.Spec, instance)
 	errs = append(errs, tlsErrs...)
 	errs = append(errs, validateTLSTransition(instance, in.Old)...)
@@ -74,6 +77,23 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 	}
 
 	return controller.ValidationResult{Errors: errs, Warnings: warnings}
+}
+
+func validateStorageReclaimPolicy(in *corev1alpha1.Instance) field.ErrorList {
+	var cfg components.ValkeyEngineConfig
+	params := in.Spec.Components[common.ComponentEngine].Parameters
+	if params == nil || json.Unmarshal(params.Raw, &cfg) != nil || cfg.StorageReclaimPolicy == "" {
+		return nil
+	}
+	supported := []string{
+		string(valkeyv1alpha1.PersistenceReclaimPolicyRetain),
+		string(valkeyv1alpha1.PersistenceReclaimPolicyDelete),
+	}
+	if slices.ContainsFunc(supported, func(p string) bool { return strings.EqualFold(p, cfg.StorageReclaimPolicy) }) {
+		return nil
+	}
+	path := componentsPath.Key(common.ComponentEngine).Child("parameters", "storageReclaimPolicy")
+	return field.ErrorList{field.NotSupported(path, cfg.StorageReclaimPolicy, supported)}
 }
 
 func validateEngineConfig(in *corev1alpha1.Instance) field.ErrorList {

@@ -76,6 +76,7 @@ func buildClusterSpec(c *controller.Context) (valkeyv1alpha1.ValkeyClusterSpec, 
 		spec.Persistence = &valkeyv1alpha1.PersistenceSpec{
 			Size:             engine.Storage.Size,
 			StorageClassName: engine.Storage.StorageClass,
+			ReclaimPolicy:    storageReclaimPolicy(c.Instance()),
 		}
 	}
 

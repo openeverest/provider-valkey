@@ -116,6 +116,15 @@ func TestValidate(t *testing.T) {
 			mutate: engineParameters(`{"config":{"maxmemory-policy":"noeviction"}}`),
 		},
 		{
+			name: "storage reclaim policy delete", fixture: replicationFixture,
+			mutate: engineParameters(`{"storageReclaimPolicy":"Delete"}`),
+		},
+		{
+			name: "unknown storage reclaim policy", fixture: replicationFixture,
+			mutate: engineParameters(`{"storageReclaimPolicy":"Recycle"}`),
+			want:   []string{"spec.components[engine].parameters.storageReclaimPolicy"},
+		},
+		{
 			name: "uppercase engine config", fixture: replicationFixture,
 			mutate: func(in *corev1alpha1.Instance) {
 				engineParameters(`{"config":{"MaxMemory":"1gb"}}`)(in)

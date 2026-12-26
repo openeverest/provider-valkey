@@ -1,0 +1,23 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-valkey-retention
+spec:
+  providerRef:
+    name: valkey
+  topology:
+    type: cluster
+    parameters:
+      numShards: 3
+  components:
+    engine:
+      type: valkey
+      replicas: 1
+      parameters:
+        storageReclaimPolicy: Retain
+      resources:
+        limits:
+          cpu: 250m
+          memory: 256Mi
+      storage:
+        size: 1Gi
