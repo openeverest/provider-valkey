@@ -585,15 +585,18 @@ func TestValidate(t *testing.T) {
 			}),
 			want: []string{"spec.components[engine].storage.size"},
 		},
+		// The runtime now refuses a Persistent storage without a size before
+		// Validate runs. An Instance stored with one keeps running: the
+		// admission ratchet and SpecOutdated keep it while it is unchanged.
 		{
-			name: "reconciling a stored storage class without a size warns", fixture: replicationFixture,
+			name: "reconciling a stored storage class without a size", fixture: replicationFixture,
 			mutate: func(in *corev1alpha1.Instance) {
 				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
 					c.Storage = &corev1alpha1.Storage{StorageClass: new("fast")}
 				})(in)
 				in.ResourceVersion = "1"
 			},
-			warns: true,
+			want: []string{"spec.components[engine].storage.size"},
 		},
 		{
 			name: "engine memory limit", fixture: replicationFixture,
