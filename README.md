@@ -69,7 +69,7 @@ Stateful workloads additionally report:
 
 | Capability | Status | Notes |
 |---|---|---|
-| Persistent storage | ✅ | Opt-in, with the engine's `storage.size`; without it the data lives in memory only. Volumes are deleted with the `Instance` unless [retained](#data-retention) |
+| Persistent storage | ✅ | Chosen at create with the engine's `storage.type`: `Persistent` with a `storage.size`, or `Ephemeral` for the data in memory only. Volumes are deleted with the `Instance` unless [retained](#data-retention) |
 | Storage expansion | ❌ | |
 | Backups (on demand) | ❌ | |
 | Backups (scheduled) | ❌ | |
@@ -180,8 +180,12 @@ left fields unset:
   live without a restart. **Writes beyond the cap fail with an OOM error**, instead of the
   kernel killing the pod. A dataset already above the cap keeps its keys, but rejects writes
   until it shrinks; set `maxmemory`, a larger limit, or an eviction policy before upgrading.
-- **Unchanged:** resources and storage. An instance without `resources` still has no
-  requests or limits, and one without `storage.size` still runs without persistence.
+- **No `storage`:** a new `Instance` must set the engine's `storage`: `storage.type: Ephemeral`
+  to keep the data in memory only, or a `storage.size` to keep it on volumes. An existing
+  instance without `storage`, or with the `storage: {}` of 2.0.0-alpha.2, keeps running in
+  memory and stays editable. It can set `storage: {type: Ephemeral}`, but not a size.
+  Manifests and scripts that create instances without `storage` must add it.
+- **Unchanged:** resources. An instance without `resources` still has no requests or limits.
 
 Upgrading to valkey-operator `0.10.x` rolls every Valkey pod once. **A shard with no
 replica and no persistent storage loses its data on that roll.** Before upgrading, check
@@ -278,7 +282,7 @@ A field the `Instance` leaves out gets a shape, never a capacity:
 | `spec.topology.parameters.numShards` (`cluster`) | 3 |
 | `components.engine.replicas` (per shard) | 1 |
 | `components.engine.resources` | no requests or limits |
-| `components.engine.storage` | no persistence: the data lives in memory only, in valkey-operator's ephemeral mode |
+| `components.engine.storage` | refused at create: set `storage.type: Ephemeral` for no persistence, in valkey-operator's ephemeral mode. An instance stored without it keeps running in memory |
 | `components.engine.schedulingPolicy` | the members of each shard prefer separate nodes (a preferred pod anti-affinity on `kubernetes.io/hostname`), so a minimal instance also runs on a single-node cluster |
 | `components.monitoring.resources` | the provider's constant limits of 100m CPU and 128Mi |
 
@@ -288,13 +292,25 @@ The UI's create form and `everestctl` start from the default preset of the topol
 An `Instance` without `spec.topology` runs as `replication`, the Provider's
 `defaultTopology`, which `everestctl` and the UI also pre-select.
 
-**Persistence is opt-in.** Set `storage.size` when creating the instance to keep each node's
-data on a volume of that size; it can grow later. valkey-operator can neither add
-persistence to an existing cluster nor remove it, so the provider rejects setting
-`storage.size` on an instance created without it, and removing it from one created with it.
-A `storageClass` needs a size. Deleting an `Instance` deletes its volumes, and with them its
-data, unless it sets `storageReclaimPolicy: Retain` (see [Data retention](#data-retention)).
-Without persistence, a node that restarts with no replica to resync from comes back empty.
+**Persistence is chosen at create, with `storage.type`.** `Persistent`, the default, keeps
+each node's data on a volume of `storage.size`, which it requires; the size can grow later.
+`Ephemeral` keeps the data in memory only, and takes no `size` or `storageClass`:
+
+```yaml
+spec:
+  components:
+    engine:
+      storage:
+        type: Ephemeral
+```
+
+valkey-operator can neither add persistence to an existing cluster nor remove it, so the
+provider refuses a change of `storage.type`, and the removal of `storage`. An instance stored
+without `storage`, or with the `storage: {}` of 2.0.0-alpha.2, runs in memory: it can set
+`storage.type: Ephemeral`, but not a size. Deleting an `Instance` deletes its volumes, and
+with them its data, unless it sets `storageReclaimPolicy: Retain` (see
+[Data retention](#data-retention)). In memory only, a node that restarts with no replica to
+resync from comes back empty.
 
 A value replaces the provider's behaviour as a whole: `resources: {}` sets no requests and
 no limits, and `schedulingPolicy: {}` no placement constraints. Engine `resources` other
@@ -375,7 +391,7 @@ What the provider cannot know:
 
 A shard elects a replica when its primary is lost only while a majority of the primaries that
 serve hash slots is reachable. A `replication` instance has a single primary, so it never
-has that majority. With persistent storage (`storage.size`), valkey-operator does not
+has that majority. With persistent storage (`storage.type: Persistent`), valkey-operator does not
 promote the replica by itself either, because a lost primary may still hold writes its
 replica never received. The `Instance` then reports `AwaitingManualTakeover`, clients cannot write to the
 shard, and it recovers on its own if the primary comes back.
@@ -422,8 +438,8 @@ spec:
 ```
 
 With `Delete`, the `Instance` stays until its volumes are gone, which needs the valkey-operator
-to be running. An `Instance` without `storage.size` has no volumes: `Retain` has no effect on
-it, and the provider says so in a warning.
+to be running. An `Instance` with `storage.type: Ephemeral` has no volumes: `Retain` has no
+effect on it, and the provider says so in a warning.
 
 **Starting again on kept volumes.** Create an `Instance` with the same name in the same
 namespace, with the same topology, number of shards and replicas, once the old pods are gone,
@@ -453,8 +469,8 @@ bundle (`9.0`):
 
 | Preset | Topology | Shape |
 |---|---|---|
-| `valkey-dev` | `replication`, **default** | Primary + 1 replica, 1 CPU / 2Gi, in memory only |
-| `valkey-dev-cluster` | `cluster`, **default** | 3 shards × (primary + 1 replica), 1 CPU / 2Gi, in memory only |
+| `valkey-dev` | `replication`, **default** | Primary + 1 replica, 1 CPU / 2Gi, in memory only (`storage.type: Ephemeral`) |
+| `valkey-dev-cluster` | `cluster`, **default** | 3 shards × (primary + 1 replica), 1 CPU / 2Gi, in memory only (`storage.type: Ephemeral`) |
 | `valkey-persistent` | `replication` | Primary + 1 replica, 1 CPU / 2Gi, 10Gi disk |
 | `valkey-prod-replication` | `replication` | Primary + 2 replicas, 2 CPU / 4Gi, 25Gi disk |
 | `valkey-prod-cluster` | `cluster` | 3 shards × (primary + 1 replica), 2 CPU / 4Gi, 25Gi disk |
