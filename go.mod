@@ -5,7 +5,7 @@ go 1.27.1
 require (
 	github.com/cert-manager/cert-manager v1.21.3
 	github.com/google/cel-go v0.31.0
-	github.com/openeverest/openeverest/v2 v2.0.0-dev.2.0.20261226171712-61b4c74a4ee2
+	github.com/openeverest/openeverest/v2 v2.0.0-dev.2.0.20261226190048-63d363fe5ff9
 	github.com/stretchr/testify v1.12.1
 	github.com/valkey-io/valkey-operator v0.10.0
 	helm.sh/helm/v3 v3.22.2
