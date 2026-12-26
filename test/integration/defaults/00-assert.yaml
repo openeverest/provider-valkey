@@ -2,8 +2,9 @@
 # for cluster: each a primary and one replica, the members of a shard
 # preferring separate nodes. Capacity has no default: no requests or limits,
 # so no maxmemory. storage.type Ephemeral runs without persistence, in the
-# operator's ephemeral mode. Without the monitoring component or a
-# monitoring destination, no exporter runs.
+# operator's ephemeral mode; the Instance without a topology has a volume.
+# Without the monitoring component or a monitoring destination, no exporter
+# runs.
 apiVersion: valkey.io/v1alpha1
 kind: ValkeyCluster
 metadata:
@@ -69,7 +70,8 @@ spec:
   replicasPerShard: 1
   (resources.limits == null): true
   (resources.requests == null): true
-  (persistence == null): true
+  persistence:
+    size: 1Gi
   (config.maxmemory == null): true
   scheduling:
     affinity:
