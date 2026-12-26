@@ -141,13 +141,15 @@ presets:
           type: replication
         components:
           engine:
-            # A primary with one read replica, in memory only: set
-            # storage.size for persistence.
+            # A primary with one read replica, in memory only: the
+            # persistent preset keeps the data on volumes.
             replicas: 1
             resources:
               limits:
                 cpu: "1"
                 memory: 2Gi
+            storage:
+              type: Ephemeral
     - name: dev-cluster
       enabled: true
       default: true
@@ -159,13 +161,15 @@ presets:
             numShards: 3
         components:
           engine:
-            # Replicas per shard, in memory only: set storage.size for
-            # persistence.
+            # Replicas per shard, in memory only: prod-cluster keeps the
+            # data on volumes.
             replicas: 1
             resources:
               limits:
                 cpu: "1"
                 memory: 2Gi
+            storage:
+              type: Ephemeral
     - name: persistent
       enabled: true
       spec:

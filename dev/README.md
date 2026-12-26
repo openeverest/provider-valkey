@@ -77,11 +77,13 @@ All settings live in `dev/.env` (see `dev/.env.example`). Common options:
 
 To test against core `main` without building it, install the core chart from
 an [openeverest/helm-charts](https://github.com/openeverest/helm-charts)
-checkout and run the image core's CI publishes from `main` (amd64 only). From
-the repository root:
+checkout, at the commit the core pinned in `go.mod` requires, and run the image
+core's CI publishes from `main` (amd64 only). From the repository root:
 
 ```bash
 git clone https://github.com/openeverest/helm-charts ../helm-charts
+git -C ../helm-charts checkout "$(go list -m -f '{{.GoMod}}' github.com/openeverest/openeverest/v2 |
+  xargs sed -n 's|.*openeverest/helm-charts/charts/everest v[^ ]*-\([0-9a-f]\{12\}\)$|\1|p')"
 helm repo add percona https://percona.github.io/percona-helm-charts
 helm dependency build ../helm-charts/charts/everest
 OPENEVEREST_CHART_DIR=../helm-charts/charts/everest \
@@ -90,8 +92,8 @@ OPENEVEREST_IMAGE=ghcr.io/openeverest/openeverest-dev:0.0.0 \
 ```
 
 The e2e workflow builds the OpenEverest controller from the
-`OPENEVEREST_BRANCH` of openeverest/openeverest instead; see
-[Testing](../README.md#testing).
+openeverest/openeverest commit `go.mod` pins (`make openeverest-ref`) instead;
+see [Testing](../README.md#testing).
 
 ## Developing the core and the provider together
 

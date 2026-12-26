@@ -1,0 +1,19 @@
+# storage.type Ephemeral keeps the data in memory only.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-valkey-storage
+spec:
+  providerRef:
+    name: valkey
+  topology:
+    type: replication
+  parameters:
+    tls:
+      mode: disabled
+  components:
+    engine:
+      type: valkey
+      replicas: 0
+      storage:
+        type: Ephemeral

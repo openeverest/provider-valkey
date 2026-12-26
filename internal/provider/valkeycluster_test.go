@@ -118,10 +118,11 @@ func TestBuildClusterSpecEngineResources(t *testing.T) {
 	}
 }
 
-// Persistence is opt-in: an engine with storage.size gets volumes of that
-// size, deleted with the Instance; without it, the cluster runs ephemeral.
-// valkey-operator can neither add persistence to an existing cluster nor
-// remove it.
+// An engine with storage.type Persistent gets volumes of storage.size,
+// deleted with the Instance; with Ephemeral, the cluster runs in memory, as
+// does an Instance stored without storage or with a Persistent one without
+// a size (2.0.0-alpha.2's storage: {}). valkey-operator can neither add
+// persistence to an existing cluster nor remove it.
 func TestBuildClusterSpecEnginePersistence(t *testing.T) {
 	fast := "fast"
 	// volume is what Sync applies: the size and class asked for, and the
@@ -153,15 +154,27 @@ func TestBuildClusterSpecEnginePersistence(t *testing.T) {
 		live       *valkeyv1alpha1.ValkeyCluster
 		want       *valkeyv1alpha1.PersistenceSpec
 	}{
+		{name: "Ephemeral", storage: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral}},
+		// The CRD refuses a size with Ephemeral; Sync keeps it in memory.
+		{name: "Ephemeral with a size", storage: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral, Size: resource.MustParse("20Gi")}},
+		{
+			name:    "Persistent with a size",
+			storage: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypePersistent, Size: resource.MustParse("20Gi"), StorageClass: &fast},
+			want:    volume("20Gi", &fast),
+		},
+		// A stored Instance from before storage.type.
 		{name: "unset"},
 		// No volumes, so nothing to retain: still no persistence.
 		{name: "unset, asking to retain", parameters: retainParameters},
+		{name: "Ephemeral, asking to retain", storage: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral}, parameters: retainParameters},
 		{name: "storage class only, asking to retain", storage: &corev1alpha1.Storage{StorageClass: &fast}, parameters: retainParameters},
 		{name: "size set, asking to retain", storage: &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: &fast}, parameters: retainParameters, want: kept(volume("20Gi", &fast))},
 		{name: "empty", storage: &corev1alpha1.Storage{}},
+		{name: "Persistent without a size", storage: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypePersistent}},
 		{name: "storage class only", storage: &corev1alpha1.Storage{StorageClass: &fast}},
 		{name: "size set", storage: &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: &fast}, want: volume("20Gi", &fast)},
 		{name: "unset on a cluster without a volume", live: ephemeral},
+		{name: "Ephemeral on a cluster without a volume", storage: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral}, live: ephemeral},
 		// ValidateReferences rejects it; the operator would too.
 		{
 			name:    "size set on a cluster without a volume",
@@ -174,6 +187,7 @@ func TestBuildClusterSpecEnginePersistence(t *testing.T) {
 		// ValidateReferences rejects removing the size; the cluster keeps its
 		// volumes rather than fail every Sync.
 		{name: "unset on a cluster with a volume", live: retained, want: volume("20Gi", &fast)},
+		{name: "Ephemeral on a cluster with a volume", storage: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral}, live: retained, want: volume("20Gi", &fast)},
 		{name: "unset on a cluster with a volume, asking to retain", live: retained, parameters: retainParameters, want: kept(volume("20Gi", &fast))},
 	}
 	for _, tt := range tests {

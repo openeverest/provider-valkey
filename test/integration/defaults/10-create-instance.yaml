@@ -1,4 +1,5 @@
-# A minimal Instance with the monitoring component: only the types are set.
+# A minimal Instance with the monitoring component: only the types, and the
+# engine's storage, in memory only, are set.
 apiVersion: core.openeverest.io/v1alpha1
 kind: Instance
 metadata:
@@ -11,5 +12,7 @@ spec:
   components:
     engine:
       type: valkey
+      storage:
+        type: Ephemeral
     monitoring:
       type: exporter

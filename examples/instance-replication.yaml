@@ -46,6 +46,9 @@ spec:
         limits:
           cpu: "1"
           memory: 2Gi
+      # Persistent, the default, keeps the data on a volume of size per
+      # node. storage: {type: Ephemeral}, without a size, keeps it in memory
+      # only. The type is chosen at create.
       storage:
         size: 10Gi
         # storageClass: standard

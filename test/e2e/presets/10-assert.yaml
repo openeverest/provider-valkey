@@ -1,6 +1,7 @@
 # The Instance created from valkey-dev, the default preset of the replication
 # topology, runs the preset's spec: one primary with one replica, limited to
-# 1 CPU and 2Gi, which caps the dataset at 75% of it, in memory only.
+# 1 CPU and 2Gi, which caps the dataset at 75% of it, in memory only
+# (storage.type Ephemeral).
 apiVersion: valkey.io/v1alpha1
 kind: ValkeyCluster
 metadata:
@@ -23,6 +24,11 @@ metadata:
   name: test-valkey-preset
   annotations:
     openeverest.io/cluster-instance-preset: valkey-dev
+spec:
+  components:
+    engine:
+      storage:
+        type: Ephemeral
 status:
   phase: Provisioned
   (conditions[?type == 'Ready'].status | [0]): "True"

@@ -143,6 +143,13 @@ K3D_CLUSTER_NAME ?= provider-valkey-test
 # openeverest/openeverest checkout (`make docker-build-controller` there).
 OPENEVEREST_CONTROLLER_IMG ?= ghcr.io/openeverest/openeverest-controller-dev:0.0.0
 
+# The openeverest/openeverest commit pinned in go.mod (a tag or a
+# pseudo-version), which the e2e workflow builds the OpenEverest controller
+# from, so that it matches the CRDs install-test-crds applies. Override it
+# (e.g. OPENEVEREST_REF=main) to build against another core ref.
+OPENEVEREST_REF ?= $(shell sed -n 's/.*"Hash":"\([0-9a-f]*\)".*/\1/p' \
+	"$$(go mod download -json github.com/openeverest/openeverest/v2 | sed -n 's/.*"Info": "\(.*\)",/\1/p')")
+
 # Split IMG into repository and tag for the chart values.
 _IMG_REPO = $(firstword $(subst :, ,$(IMG)))
 _IMG_TAG  = $(lastword $(subst :, ,$(IMG)))
@@ -206,6 +213,11 @@ load-image: ## Import the provider image (IMG) into the k3d cluster.
 .PHONY: load-openeverest-controller-image
 load-openeverest-controller-image: ## Import the OpenEverest controller image into the k3d cluster.
 	k3d image import $(OPENEVEREST_CONTROLLER_IMG) -c $(K3D_CLUSTER_NAME)
+
+.PHONY: openeverest-ref
+openeverest-ref: ## Print the openeverest/openeverest commit to build the OpenEverest controller from (OPENEVEREST_REF).
+	@test -n "$(OPENEVEREST_REF)" || { echo "cannot resolve the openeverest/openeverest commit pinned in go.mod" >&2; exit 1; }
+	@echo $(OPENEVEREST_REF)
 
 .PHONY: deploy-provider-e2e
 deploy-provider-e2e: helm-deps ## Install the provider and the valkey-operator from the chart in provider-system (IMG must be imported into k3d).
