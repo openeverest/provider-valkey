@@ -19,7 +19,8 @@ env:
   # Keep it in step with the openeverest/v2 revision pinned in go.mod, whose
   # CRDs make install-test-crds applies: the tag of the core release go.mod
   # requires, or main while go.mod pins a commit of core main.
-  OPENEVEREST_BRANCH: v2.0.0-alpha.2
+  # Held: go.mod pins the head of openeverest/openeverest#4115.
+  OPENEVEREST_BRANCH: c02a8195d2e4f082ca27e2433ba5def3037988a1
 
 jobs:
   test:
