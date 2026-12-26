@@ -459,12 +459,14 @@ bundle (`9.0`):
 | `valkey-prod-replication` | `replication` | Primary + 2 replicas, 2 CPU / 4Gi, 25Gi disk |
 | `valkey-prod-cluster` | `cluster` | 3 shards × (primary + 1 replica), 2 CPU / 4Gi, 25Gi disk |
 
-A preset labelled `openeverest.io/default-preset: "true"` is the one the UI's create form
-and `everestctl` start from for its topology; the chart marks one per topology.
+A preset with `default: true` is the default preset of its topology, the one the UI's create
+form and `everestctl` start from; the chart marks one per topology. It takes effect once the
+provider names it in the Provider's `topologies.<name>.defaultPreset`, which needs an
+OpenEverest core release with that field.
 
 Change, add or disable them under `presets` in
 [charts/provider-valkey/values.yaml](charts/provider-valkey/values.yaml). Each entry has a
-`name` (prefixed with `provider.shortName`), `enabled`, optional `labels`, and the
+`name` (prefixed with `provider.shortName`), `enabled`, optional `default`, and the
 Instance `spec` it creates. Keep at most one default preset per topology. The chart sets `spec.providerRef`. Presets are cluster-scoped, so they must not
 reference namespaced objects such as Secrets. For example, to install only `valkey-dev`:
 

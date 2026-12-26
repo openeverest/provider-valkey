@@ -32,9 +32,16 @@ import (
 
 const chartValuesPath = "../../charts/provider-valkey/values.yaml"
 
+// chartPreset is a ClusterInstancePreset the chart installs by default, as
+// an Instance built from its spec, and whether its values set default.
+type chartPreset struct {
+	instance  *corev1alpha1.Instance
+	isDefault bool
+}
+
 // chartPresets returns the ClusterInstancePresets the chart installs by
-// default, keyed by name, as Instances built from their spec.
-func chartPresets(t *testing.T) map[string]*corev1alpha1.Instance {
+// default, keyed by name.
+func chartPresets(t *testing.T) map[string]chartPreset {
 	t.Helper()
 	data, err := os.ReadFile(chartValuesPath)
 	require.NoError(t, err)
@@ -44,17 +51,17 @@ func chartPresets(t *testing.T) map[string]*corev1alpha1.Instance {
 			ShortName string `json:"shortName"`
 		} `json:"provider"`
 		Presets []struct {
-			Name    string            `json:"name"`
-			Enabled bool              `json:"enabled"`
-			Labels  map[string]string `json:"labels"`
-			Spec    json.RawMessage   `json:"spec"`
+			Name    string          `json:"name"`
+			Enabled bool            `json:"enabled"`
+			Default bool            `json:"default"`
+			Spec    json.RawMessage `json:"spec"`
 		} `json:"presets"`
 	}
 	require.NoError(t, yaml.Unmarshal(data, &values))
 	require.Equal(t, common.ProviderName, values.Provider.Name)
 	require.NotEmpty(t, values.Provider.ShortName)
 
-	presets := map[string]*corev1alpha1.Instance{}
+	presets := map[string]chartPreset{}
 	for _, p := range values.Presets {
 		require.NotEmpty(t, p.Name)
 		if !p.Enabled {
@@ -68,29 +75,28 @@ func chartPresets(t *testing.T) map[string]*corev1alpha1.Instance {
 		spec.ProviderRef.Name = values.Provider.Name
 
 		name := values.Provider.ShortName + "-" + p.Name
-		presets[name] = &corev1alpha1.Instance{
-			// The Instance carries the preset's labels, so that tests can
-			// find the default preset.
-			ObjectMeta: metav1.ObjectMeta{Name: "from-" + name, Namespace: "default", Labels: p.Labels},
-			Spec:       spec.InstanceSpec,
+		presets[name] = chartPreset{
+			instance: &corev1alpha1.Instance{
+				ObjectMeta: metav1.ObjectMeta{Name: "from-" + name, Namespace: "default"},
+				Spec:       spec.InstanceSpec,
+			},
+			isDefault: p.Default,
 		}
 	}
 	return presets
 }
 
-// defaultPresetLabel marks the ClusterInstancePreset the CLI and the UI pick
-// for its provider and topology.
-const defaultPresetLabel = "openeverest.io/default-preset"
-
-// defaultPresets returns the default preset of each topology, as an Instance,
-// and fails unless every topology has exactly one.
+// defaultPresets returns the default preset of each topology, the enabled
+// one whose values set default, as an Instance, and fails unless every
+// topology has exactly one.
 func defaultPresets(t *testing.T) map[string]*corev1alpha1.Instance {
 	t.Helper()
 	defaults := map[string]*corev1alpha1.Instance{}
-	for name, in := range chartPresets(t) {
-		if in.Labels[defaultPresetLabel] != "true" {
+	for name, p := range chartPresets(t) {
+		if !p.isDefault {
 			continue
 		}
+		in := p.instance
 		require.NotNil(t, in.Spec.Topology, "preset %s names its topology", name)
 		topology := in.Spec.Topology.Type
 		require.NotEmpty(t, topology, "preset %s names its topology", name)
@@ -125,7 +131,8 @@ func TestChartPresetsAreValidInstances(t *testing.T) {
 	spec := generatedProviderSpec(t)
 
 	topologies := map[string]bool{}
-	for name, in := range presets {
+	for name, p := range presets {
+		in := p.instance
 		t.Run(name, func(t *testing.T) {
 			res := v.Run(in.DeepCopy(), nil)
 			assert.Empty(t, res.Errors, "preset %s", name)
