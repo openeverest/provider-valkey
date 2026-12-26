@@ -136,8 +136,7 @@ clusters:
 
 ```bash
 helm pull oci://ghcr.io/openeverest/charts/provider-valkey --version <chart-version> --untar
-tar -xzf provider-valkey/charts/valkey-operator-*.tgz -O valkey-operator/crds/ \
-  | kubectl apply --server-side --force-conflicts -f -
+kubectl apply --server-side --force-conflicts -f provider-valkey/charts/valkey-operator/crds/
 ```
 
 **Data volumes are now deleted with the `Instance`.** Earlier releases kept the PVCs when an
@@ -254,11 +253,11 @@ Watch it come up and read the connection details:
 
 ```bash
 kubectl get instance my-valkey -w
-kubectl get instance my-valkey -o jsonpath='{.status.connection}'
+kubectl get instance my-valkey -o jsonpath='{.status.connectionSecretRef.name}'
 ```
 
-The default user's generated password is included in the connection details and in the
-per-instance auth Secret.
+That is the name of the Secret with the connection details. It includes the default user's
+generated password, which is also in the per-instance auth Secret.
 
 ### Status
 
