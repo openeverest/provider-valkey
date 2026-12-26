@@ -21,16 +21,26 @@ config:
       #   engine's config, Sync sets maxmemory to 75% of the limit, leaving
       #   headroom for forks and buffers; maxmemory-policy keeps Valkey's
       #   noeviction.
-      # - Without storage.size the instance runs without persistence, in
-      #   valkey-operator's ephemeral mode. storage.size turns it on, and
-      #   can be set only when the instance is created.
+      # - storage is required. storage.type: Ephemeral keeps the data in
+      #   memory only, in valkey-operator's ephemeral mode; Persistent, the
+      #   default, keeps it on a volume of storage.size per node. The type
+      #   can be chosen only when the instance is created. A stored
+      #   Instance without storage, or with a Persistent one without a size
+      #   (2.0.0-alpha.2's storage: {}), keeps running in memory.
       # - Without schedulingPolicy the members of each shard prefer separate
       #   nodes; a policy that is set replaces that, and {} sets none.
       defaults:
         replicas: 1
       supportedFields:
         properties:
-          storage: {}
+          # Ephemeral is listed, so the engine may keep its data in memory
+          # only; listing the storage properties means size and storageClass
+          # must be listed too.
+          storage:
+            properties:
+              type: {enum: [Persistent, Ephemeral]}
+              size: {}
+              storageClass: {}
           resources: {}
           # Replicas of the single primary; 0 runs the primary alone.
           replicas: {minimum: 0}

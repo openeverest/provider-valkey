@@ -1,8 +1,9 @@
 # One shard for replication, and for an Instance without a topology, and 3
 # for cluster: each a primary and one replica, the members of a shard
 # preferring separate nodes. Capacity has no default: no requests or limits,
-# so no maxmemory, and no persistence, the operator's ephemeral mode. Without
-# the monitoring component or a monitoring destination, no exporter runs.
+# so no maxmemory. storage.type Ephemeral runs without persistence, in the
+# operator's ephemeral mode. Without the monitoring component or a
+# monitoring destination, no exporter runs.
 apiVersion: valkey.io/v1alpha1
 kind: ValkeyCluster
 metadata:
@@ -92,3 +93,13 @@ apiVersion: v1
 kind: Service
 metadata:
   name: valkey-test-valkey-defaults-no-topology-primary
+---
+# An Instance stored without storage runs without persistence.
+apiVersion: valkey.io/v1alpha1
+kind: ValkeyCluster
+metadata:
+  name: test-valkey-defaults-no-storage
+spec:
+  shards: 1
+  replicasPerShard: 1
+  (persistence == null): true

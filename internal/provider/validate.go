@@ -24,6 +24,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -82,8 +83,12 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 		in.Old != nil && maps.Equal(engineConfig(instance), engineConfig(in.Old)))
 	ratchet(validateResources(instance),
 		in.Old != nil && equality.Semantic.DeepEqual(componentsResources(instance), componentsResources(in.Old)))
-	ratchet(validateStorage(instance),
-		in.Old != nil && equality.Semantic.DeepEqual(instance.Spec.Components[common.ComponentEngine].Storage, in.Old.Spec.Components[common.ComponentEngine].Storage))
+	storageErrs := validateStorageChange(instance, in.Old)
+	errs = append(errs, storageErrs...)
+	if len(storageErrs) == 0 {
+		ratchet(validateStorage(instance),
+			in.Old != nil && equality.Semantic.DeepEqual(engineStorage(instance), engineStorage(in.Old)))
+	}
 
 	return controller.ValidationResult{Errors: errs, Warnings: warnings}
 }
@@ -106,12 +111,12 @@ func validateStorageReclaimPolicy(in *corev1alpha1.Instance) field.ErrorList {
 }
 
 // reclaimPolicyWarnings warns that storageReclaimPolicy: Retain has no effect
-// on an Instance without storage.size: it runs without persistence, so it has
-// no volumes to keep. A warning rather than an error, since the policy is
-// harmless there.
+// on an Instance that keeps its data in memory only, with storage.type:
+// Ephemeral or stored without a size: it has no volumes to keep. A warning
+// rather than an error, since the policy is harmless there.
 func reclaimPolicyWarnings(in *corev1alpha1.Instance) []string {
 	engine := in.Spec.Components[common.ComponentEngine]
-	if engine.Storage != nil && !engine.Storage.Size.IsZero() {
+	if hasPersistence(engine.Storage) {
 		return nil
 	}
 	var cfg components.ValkeyEngineConfig
@@ -120,7 +125,7 @@ func reclaimPolicyWarnings(in *corev1alpha1.Instance) []string {
 		return nil
 	}
 	path := componentsPath.Key(common.ComponentEngine).Child("parameters", "storageReclaimPolicy")
-	return []string{fmt.Sprintf("%s: Retain has no effect without storage.size: the instance keeps its data "+
+	return []string{fmt.Sprintf("%s: Retain has no effect with storage.type Ephemeral: the instance keeps its data "+
 		"in memory only, so it has no volumes to keep", path)}
 }
 
@@ -162,16 +167,67 @@ func validateResources(in *corev1alpha1.Instance) field.ErrorList {
 	return errs
 }
 
-// validateStorage rejects a storage class without a size: without
-// storage.size the instance runs without persistence, so the class would be
-// ignored.
+// engineStorage returns the engine's storage, nil without one.
+func engineStorage(in *corev1alpha1.Instance) *corev1alpha1.Storage {
+	return in.Spec.Components[common.ComponentEngine].Storage
+}
+
+// hasPersistence reports whether storage keeps the data on volumes: a
+// Persistent storage with a size. Ephemeral keeps it in memory only. So does
+// an Instance stored before storage.type without storage, or with a
+// Persistent one without a size (2.0.0-alpha.2's storage: {}), which then
+// meant in memory.
+func hasPersistence(storage *corev1alpha1.Storage) bool {
+	return storage != nil && !storage.IsEphemeral() && !storage.Size.IsZero()
+}
+
+// validateStorage requires the engine's storage. Absent storage no longer
+// means in memory, storage.type: Ephemeral does (spec 015 D-10). Validate
+// ratchets it, so an Instance stored without storage keeps running in
+// memory. The CRD and the runtime check the rest: a Persistent storage needs
+// a size, an Ephemeral one takes neither a size nor a storage class.
 func validateStorage(in *corev1alpha1.Instance) field.ErrorList {
-	storage := in.Spec.Components[common.ComponentEngine].Storage
-	if storage == nil || storage.StorageClass == nil || !storage.Size.IsZero() {
+	if engineStorage(in) != nil {
 		return nil
 	}
-	return field.ErrorList{field.Required(componentsPath.Key(common.ComponentEngine).Child("storage", "size"),
-		"storageClass needs a size: without storage.size the instance runs without persistence")}
+	return field.ErrorList{field.Required(componentsPath.Key(common.ComponentEngine).Child("storage"),
+		"set storage.type: Ephemeral to keep the data in memory only, or storage.size to keep it on volumes")}
+}
+
+// validateStorageChange refuses an update between persistence and in
+// memory: valkey-operator can neither add a volume to an existing cluster
+// nor remove one. provider-runtime refuses a change of storage.type, and
+// the CRD the removal of a storage that has a size or is Ephemeral.
+// Neither refuses a size on an Instance stored without storage, or with a
+// Persistent one without a size, which runs in memory. ValidateReferences
+// checks the same against the live cluster when the reconciler has no
+// previous Instance.
+func validateStorageChange(in, old *corev1alpha1.Instance) field.ErrorList {
+	if old == nil {
+		return nil
+	}
+	was, now := engineStorage(old), engineStorage(in)
+	path := componentsPath.Key(common.ComponentEngine).Child("storage", "type")
+	switch {
+	case hasPersistence(was) && !hasPersistence(now):
+		return field.ErrorList{field.Forbidden(path, cannotRemovePersistence(was.Size))}
+	case !hasPersistence(was) && hasPersistence(now):
+		return field.ErrorList{field.Forbidden(path, cannotAddPersistence)}
+	}
+	return nil
+}
+
+// cannotAddPersistence explains why an instance that keeps its data in
+// memory cannot be given volumes.
+const cannotAddPersistence = "this instance keeps its data in memory only, and valkey-operator cannot add " +
+	"persistence to an existing cluster: keep storage.type Ephemeral, or recreate the instance with " +
+	"storage.type Persistent and a size"
+
+// cannotRemovePersistence explains why an instance whose data is on volumes
+// of size cannot drop them.
+func cannotRemovePersistence(size resource.Quantity) string {
+	return "this instance keeps its data on volumes, and valkey-operator cannot remove persistence from an " +
+		"existing cluster: keep storage.type Persistent, with a size of at least " + size.String()
 }
 
 // isEmptyResources reports whether resources sets no requests, no limits
@@ -213,25 +269,20 @@ func (p *Provider) ValidateReferences(c *controller.Context) (field.ErrorList, e
 }
 
 // validateStorageReferences keeps persistence as the instance was created
-// with it: valkey-operator can neither add a volume to an existing cluster
-// nor remove one, so every Sync would fail.
+// with it, read from the live cluster: valkey-operator can neither add a
+// volume to an existing cluster nor remove one, so every Sync would fail.
 func validateStorageReferences(c *controller.Context) (field.ErrorList, error) {
 	live, err := liveCluster(c)
 	if err != nil || live == nil {
 		return nil, err
 	}
-	engine := c.Instance().Spec.Components[common.ComponentEngine]
-	sized := engine.Storage != nil && !engine.Storage.Size.IsZero()
-	path := componentsPath.Key(common.ComponentEngine).Child("storage", "size")
+	persistent := hasPersistence(engineStorage(c.Instance()))
+	path := componentsPath.Key(common.ComponentEngine).Child("storage", "type")
 	switch {
-	case sized && live.Spec.Persistence == nil:
-		return field.ErrorList{field.Forbidden(path,
-			"this instance was created without persistence, and valkey-operator cannot add it to an existing cluster: "+
-				"to keep the data on a volume, recreate the instance with storage.size set")}, nil
-	case !sized && live.Spec.Persistence != nil:
-		return field.ErrorList{field.Required(path,
-			"this instance was created with persistence, and valkey-operator cannot remove it from an existing cluster: "+
-				"set storage.size, at least "+live.Spec.Persistence.Size.String())}, nil
+	case persistent && live.Spec.Persistence == nil:
+		return field.ErrorList{field.Forbidden(path, cannotAddPersistence)}, nil
+	case !persistent && live.Spec.Persistence != nil:
+		return field.ErrorList{field.Forbidden(path, cannotRemovePersistence(live.Spec.Persistence.Size))}, nil
 	}
 	return nil, nil
 }

@@ -7,8 +7,9 @@ spec:
   description: |
     The provider's admission webhook: it rejects an invalid Instance with the
     field path, admits it while the provider is down, blocks an update only
-    on errors the stored Instance did not already have, and warns about a
-    missing user Secret. Unlike the other suites, which run the provider as a
+    on errors the stored Instance did not already have, warns about a
+    missing user Secret, requires the engine's storage at create and refuses
+    a change between persistence and in memory. Unlike the other suites, which run the provider as a
     local binary, it needs the provider installed from the chart as
     provider-valkey in provider-system; make test-integration skips it.
   # Scales the provider down, which every other test depends on.
@@ -102,6 +103,35 @@ spec:
       cleanup:
         - script:
             content: kubectl -n $NAMESPACE delete instance/test-valkey-nosecret --ignore-not-found --timeout=60s
+
+    - name: storage-type
+      try:
+        - script:
+            content: kubectl apply --dry-run=server -n $NAMESPACE -f 70-no-storage.yaml
+            check:
+              ($error != null): true
+              (contains($stderr, 'spec.components[engine].storage')): true
+        - script:
+            content: kubectl apply --dry-run=server -n $NAMESPACE -f 70-ephemeral.yaml
+            check:
+              ($error == null): true
+        # test-valkey-admission keeps its data on volumes: neither a change
+        # of storage.type nor the removal of storage is admitted. The CRD
+        # refuses the removal before the webhook sees it.
+        - script:
+            content: >-
+              kubectl patch --dry-run=server -n $NAMESPACE instance/test-valkey-admission --type=merge
+              -p '{"spec":{"components":{"engine":{"storage":{"type":"Ephemeral","size":null}}}}}'
+            check:
+              ($error != null): true
+              (contains($stderr, 'spec.components[engine].storage.type')): true
+        - script:
+            content: >-
+              kubectl patch --dry-run=server -n $NAMESPACE instance/test-valkey-admission --type=merge
+              -p '{"spec":{"components":{"engine":{"storage":null}}}}'
+            check:
+              ($error != null): true
+              (contains($stderr, 'spec.components[engine].storage')): true
 
     - name: delete-instance
       try:

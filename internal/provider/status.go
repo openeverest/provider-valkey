@@ -147,10 +147,11 @@ func withDesiredReplicas(c *controller.Context, status controller.Status) contro
 
 // withStorageSize reports the size the engine's volumes have, the smallest
 // across its nodes, read from their PersistentVolumeClaims. A node without
-// persistence runs in memory and has no volume, so an Instance without
-// storage.size reports no size. Only the claims of the given nodes count:
-// a claim kept by the Retain policy of a node that is gone, after a scale-in
-// or from an earlier Instance of the same name, holds no data of this one.
+// persistence runs in memory and has no volume, so an Instance with
+// storage.type Ephemeral reports no size. Only the claims of the given
+// nodes count: a claim kept by the Retain policy of a node that is gone,
+// after a scale-in or from an earlier Instance of the same name, holds no
+// data of this one.
 // The claims are read from the API server, not the cache, which would watch
 // every claim in the cluster; a ValkeyNode reports a finished resize in its
 // conditions, which requeues the Instance.

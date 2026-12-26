@@ -26,6 +26,8 @@ import (
 	"helm.sh/helm/v3/pkg/engine"
 	"sigs.k8s.io/yaml"
 
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+
 	"github.com/openeverest/provider-valkey/internal/common"
 )
 
@@ -226,4 +228,44 @@ func TestChartProviderNamesDefaultPresets(t *testing.T) {
 			assert.Contains(t, err.Error(), tt.message)
 		})
 	}
+}
+
+// The presets the chart renders choose their storage.type: the dev presets
+// keep the data in memory with storage.type Ephemeral, which absent storage
+// no longer means (spec 015 D-10), and the others keep it on volumes.
+func TestChartPresetsWriteStorageType(t *testing.T) {
+	t.Parallel()
+	manifests, err := renderChart(t, nil)
+	require.NoError(t, err)
+
+	storages := map[string]*corev1alpha1.Storage{}
+	for doc := range strings.SplitSeq(manifests["provider-valkey/templates/clusterinstancepresets.yaml"], "\n---") {
+		var preset struct {
+			Kind     string `json:"kind"`
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+			Spec corev1alpha1.ClusterInstancePresetSpec `json:"spec"`
+		}
+		require.NoError(t, yaml.Unmarshal([]byte(doc), &preset))
+		if preset.Kind == "ClusterInstancePreset" {
+			storages[preset.Metadata.Name] = preset.Spec.Components[common.ComponentEngine].Storage
+		}
+	}
+
+	ephemeral := &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral}
+	assert.Equal(t, ephemeral, storages["valkey-dev"], "valkey-dev")
+	assert.Equal(t, ephemeral, storages["valkey-dev-cluster"], "valkey-dev-cluster")
+	for name, size := range map[string]string{
+		"valkey-persistent":       "10Gi",
+		"valkey-prod-replication": "25Gi",
+		"valkey-prod-cluster":     "25Gi",
+	} {
+		storage := storages[name]
+		if assert.NotNil(t, storage, name) {
+			assert.False(t, storage.IsEphemeral(), name)
+			assert.Equal(t, size, storage.Size.String(), name)
+		}
+	}
+	assert.Len(t, storages, 5)
 }
