@@ -15,6 +15,8 @@
 package provider
 
 import (
+	"context"
+	"errors"
 	"strconv"
 	"testing"
 
@@ -27,6 +29,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -618,4 +621,126 @@ func TestDesiredReplicas(t *testing.T) {
 			assert.Equal(t, tt.want, spec.Shards*(1+spec.ReplicasPerShard), "Sync applies the same size")
 		})
 	}
+}
+
+// claim returns the PersistentVolumeClaim valkey-operator creates for the
+// ValkeyNode named node of a cluster, requesting requested and, unless
+// capacity is empty, bound with that capacity.
+func claim(cluster, node, requested, capacity string) *corev1.PersistentVolumeClaim {
+	pvc := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "valkey-" + node + "-data",
+			Namespace: testNamespace,
+			Labels:    map[string]string{clusterLabel: cluster, nodeNameLabel: node},
+		},
+		Spec: corev1.PersistentVolumeClaimSpec{
+			Resources: corev1.VolumeResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse(requested)},
+			},
+		},
+	}
+	if capacity != "" {
+		pvc.Status = corev1.PersistentVolumeClaimStatus{
+			Phase:    corev1.ClaimBound,
+			Capacity: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse(capacity)},
+		}
+	}
+	return pvc
+}
+
+func TestStorageSize(t *testing.T) {
+	t.Parallel()
+
+	inMemory := func(n *valkeyv1alpha1.ValkeyNode) { n.Spec.Persistence = nil }
+	deleting := func(n *valkeyv1alpha1.ValkeyNode) {
+		now := metav1.Now()
+		n.DeletionTimestamp = &now
+		n.Finalizers = []string{volumeCleanupFinalizer}
+	}
+	primary := testInstance + "-0-0"
+	replica := testInstance + "-0-1"
+
+	tests := []struct {
+		name string
+		objs []client.Object
+		want string
+	}{
+		{
+			name: "bound volumes report their capacity",
+			objs: []client.Object{
+				clusterNode(0, 0, primaryRole), clusterNode(0, 1, "replica"),
+				claim(testInstance, primary, "10Gi", "10Gi"), claim(testInstance, replica, "10Gi", "10Gi"),
+			},
+			want: "10Gi",
+		},
+		{
+			name: "a resize that has grown some volumes reads as the old size",
+			objs: []client.Object{
+				clusterNode(0, 0, primaryRole), clusterNode(0, 1, "replica"),
+				claim(testInstance, primary, "20Gi", "20Gi"), claim(testInstance, replica, "20Gi", "10Gi"),
+			},
+			want: "10Gi",
+		},
+		{
+			name: "an unbound volume counts with its request",
+			objs: []client.Object{
+				clusterNode(0, 0, primaryRole), clusterNode(0, 1, "replica"),
+				claim(testInstance, primary, "10Gi", "10Gi"), claim(testInstance, replica, "5Gi", ""),
+			},
+			want: "5Gi",
+		},
+		{
+			name: "volumes of nodes that are gone, being deleted or of another cluster do not count",
+			objs: []client.Object{
+				clusterNode(0, 0, primaryRole), clusterNode(0, 1, "replica", deleting),
+				claim(testInstance, primary, "10Gi", "10Gi"),
+				claim(testInstance, replica, "1Gi", "1Gi"),
+				claim(testInstance, testInstance+"-1-0", "1Gi", "1Gi"),
+				claim("other", "other-0-0", "1Gi", "1Gi"),
+			},
+			want: "10Gi",
+		},
+		{
+			name: "nodes without persistence report no size, whatever claims remain",
+			objs: []client.Object{
+				clusterNode(0, 0, primaryRole, inMemory), clusterNode(0, 1, "replica", inMemory),
+				claim(testInstance, primary, "10Gi", "10Gi"), claim(testInstance, replica, "10Gi", "10Gi"),
+			},
+		},
+		{
+			name: "no claim yet reports no size",
+			objs: []client.Object{clusterNode(0, 0, primaryRole), clusterNode(0, 1, "replica")},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := New(Options{}).Status(statusContext(t, healthyCluster(1), tt.objs...))
+			require.NoError(t, err)
+			if tt.want == "" {
+				assert.Empty(t, got.StorageSizes)
+				return
+			}
+			require.Len(t, got.StorageSizes, 1)
+			assert.Equal(t, common.ComponentEngine, got.StorageSizes[0].Component)
+			want := resource.MustParse(tt.want)
+			assert.Zero(t, want.Cmp(got.StorageSizes[0].Size),
+				"engine storage size is %s, want %s", got.StorageSizes[0].Size.String(), tt.want)
+		})
+	}
+
+	t.Run("a claim list that fails is an error", func(t *testing.T) {
+		t.Parallel()
+		boom := interceptor.Funcs{List: func(ctx context.Context, cl client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if u, ok := list.(*unstructured.UnstructuredList); ok && u.GetKind() == "PersistentVolumeClaimList" {
+				return errors.New("forbidden")
+			}
+			return cl.List(ctx, list, opts...)
+		}}
+		c, _ := newTestContext(t, newTestInstance(`{"tls":{"mode":"disabled"}}`, false), boom,
+			healthyCluster(1), clusterNode(0, 0, primaryRole))
+		_, err := New(Options{}).Status(c)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "list PersistentVolumeClaims")
+	})
 }

@@ -37,6 +37,9 @@ const (
 	clusterLabel   = "valkey.io/cluster"
 	shardLabel     = "valkey.io/shard-index"
 	nodeIndexLabel = "valkey.io/node-index"
+	// nodeNameLabel names, on the PersistentVolumeClaim of a ValkeyNode, the
+	// node it belongs to.
+	nodeNameLabel = "app.kubernetes.io/instance"
 
 	// primaryRole is the ValkeyNode status role of a shard's primary.
 	primaryRole = "primary"
