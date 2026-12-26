@@ -1,8 +1,11 @@
 # A minimal Instance of each topology: only the engine's type and its
 # storage, in memory only, are set. The third names no topology, which the
-# provider runs as replication. The fourth has no storage: an Instance
-# stored before storage.type, which the webhook refuses at create (this
-# suite runs without it), keeps running in memory.
+# provider runs as replication. It keeps its data on a volume: the runtime
+# accepts Ephemeral only for the topology an Instance resolves to, and one
+# without a topology resolves to the Provider's defaultTopology, which the
+# generated spec carries only with openeverest/provider-sdk#95. The fourth
+# has no storage: an Instance stored before storage.type, which the webhook
+# refuses at create (this suite runs without it), keeps running in memory.
 apiVersion: core.openeverest.io/v1alpha1
 kind: Instance
 metadata:
@@ -44,7 +47,7 @@ spec:
     engine:
       type: valkey
       storage:
-        type: Ephemeral
+        size: 1Gi
 ---
 apiVersion: core.openeverest.io/v1alpha1
 kind: Instance
