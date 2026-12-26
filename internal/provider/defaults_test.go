@@ -99,8 +99,8 @@ func assertQuantity(t *testing.T, want resource.Quantity, form map[string]string
 // preset of each topology, and the create form pre-fills the default preset,
 // capacity included. Capacity has no default: the defaults: blocks carry the
 // shape only. The default presets keep the data in memory, with
-// storage.type Ephemeral, so the form pre-fills no disk. The exporter's form
-// pre-fill is its documented constant.
+// storage.type Ephemeral, so the form pre-selects Ephemeral and no disk.
+// The exporter's form pre-fill is its documented constant.
 func TestShapeDefaultsMatchTopologiesAndPresets(t *testing.T) {
 	presets := defaultPresets(t)
 	topologies := []string{common.TopologyCluster, common.TopologyReplication}
@@ -154,6 +154,8 @@ func TestShapeDefaultsMatchTopologiesAndPresets(t *testing.T) {
 			assert.Equal(t, strconv.Itoa(int(*preset.Replicas)), form["spec.components.engine.replicas"])
 			assertQuantity(t, preset.Resources.Limits[corev1.ResourceCPU], form, "spec.components.engine.resources.limits.cpu")
 			assertQuantity(t, preset.Resources.Limits[corev1.ResourceMemory], form, "spec.components.engine.resources.limits.memory")
+			assert.Equal(t, string(preset.Storage.Type), form["spec.components.engine.storage.type"],
+				"the form pre-selects the default preset's storage type")
 			assert.NotContains(t, form, "spec.components.engine.storage.size", "in memory, so the form pre-fills no disk")
 			assert.Equal(t, string(storageReclaimPolicy(&corev1alpha1.Instance{})), form["spec.components.engine.parameters.storageReclaimPolicy"],
 				"the form pre-fills what an unset storageReclaimPolicy means")
