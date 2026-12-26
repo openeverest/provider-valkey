@@ -7,6 +7,11 @@
 
 name: valkey
 
+# The topology an Instance without spec.topology.type runs as, and the one
+# everestctl and the UI pre-select. The provider's own fallback is the same:
+# every topology but cluster runs as a single shard.
+defaultTopology: replication
+
 # Instance-wide parameters (Instance.spec.parameters), a Go type in
 # definition/types.go.
 parametersSchema: Parameters

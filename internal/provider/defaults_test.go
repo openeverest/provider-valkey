@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -174,4 +175,38 @@ func TestShapeDefaultsMatchTopologiesAndPresets(t *testing.T) {
 		require.NotNil(t, numShards.Default)
 		assert.JSONEq(t, strconv.Itoa(defaultClusterShards), string(numShards.Default.Raw))
 	})
+}
+
+// The topology the Provider declares as the default is the one the provider
+// runs for an Instance that names none: core does not write it into the
+// Instance (openeverest/openeverest#3996).
+func TestDefaultTopologyIsTheGoFallback(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile(filepath.Join(topologiesDir, "..", "provider.yaml"))
+	require.NoError(t, err)
+	var def struct {
+		DefaultTopology string `json:"defaultTopology"`
+	}
+	require.NoError(t, yaml.Unmarshal(data, &def))
+	require.Equal(t, common.TopologyReplication, def.DefaultTopology)
+
+	spec := generatedProviderSpec(t)
+	assert.Contains(t, spec.Topologies, def.DefaultTopology)
+	// provider-sdk writes it into the Provider from openeverest/provider-sdk#95.
+	if spec.DefaultTopology != "" {
+		assert.Equal(t, def.DefaultTopology, spec.DefaultTopology)
+	}
+
+	clusterSpec := func(topology *corev1alpha1.TopologySpec) any {
+		in := newTestInstance(`{"tls":{"mode":"disabled"}}`, true)
+		in.Spec.Topology = topology
+		c, _ := newTestContext(t, in, interceptor.Funcs{})
+		got, err := buildClusterSpec(c)
+		require.NoError(t, err)
+		return got
+	}
+	assert.Equal(t, clusterSpec(&corev1alpha1.TopologySpec{Type: def.DefaultTopology}), clusterSpec(nil),
+		"an Instance without a topology runs as the default topology")
+	assert.Equal(t, clusterSpec(&corev1alpha1.TopologySpec{Type: def.DefaultTopology}), clusterSpec(&corev1alpha1.TopologySpec{}),
+		"an Instance with an empty topology type runs as the default topology")
 }
