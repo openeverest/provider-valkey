@@ -274,7 +274,7 @@ A field the `Instance` leaves out gets a shape, never a capacity:
 
 | Field | When left out |
 |---|---|
-| `spec.topology.type` | `replication` (but see below) |
+| `spec.topology.type` | `replication` |
 | `spec.topology.parameters.numShards` (`cluster`) | 3 |
 | `components.engine.replicas` (per shard) | 1 |
 | `components.engine.resources` | no requests or limits |
@@ -285,9 +285,8 @@ A field the `Instance` leaves out gets a shape, never a capacity:
 The UI's create form and `everestctl` start from the default preset of the topology (see
 [Presets](#presets)), and write its sizing into the `Instance`.
 
-An `Instance` without `spec.topology` runs as `replication`. Until OpenEverest publishes a
-provider's default topology, `everestctl` and the UI pick the first topology by name, which
-is `cluster`: name the topology to get `replication` from them.
+An `Instance` without `spec.topology` runs as `replication`, the Provider's
+`defaultTopology`, which `everestctl` and the UI also pre-select.
 
 **Persistence is opt-in.** Set `storage.size` when creating the instance to keep each node's
 data on a volume of that size; it can grow later. valkey-operator can neither add
