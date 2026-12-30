@@ -26,7 +26,7 @@ import (
 	"helm.sh/helm/v3/pkg/engine"
 	"sigs.k8s.io/yaml"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 
 	"github.com/openeverest/provider-valkey/internal/common"
 )
@@ -238,14 +238,14 @@ func TestChartPresetsWriteStorageType(t *testing.T) {
 	manifests, err := renderChart(t, nil)
 	require.NoError(t, err)
 
-	storages := map[string]*corev1alpha1.Storage{}
+	storages := map[string]*oecorev1.Storage{}
 	for doc := range strings.SplitSeq(manifests["provider-valkey/templates/clusterinstancepresets.yaml"], "\n---") {
 		var preset struct {
 			Kind     string `json:"kind"`
 			Metadata struct {
 				Name string `json:"name"`
 			} `json:"metadata"`
-			Spec corev1alpha1.ClusterInstancePresetSpec `json:"spec"`
+			Spec oecorev1.ClusterInstancePresetSpec `json:"spec"`
 		}
 		require.NoError(t, yaml.Unmarshal([]byte(doc), &preset))
 		if preset.Kind == "ClusterInstancePreset" {
@@ -253,7 +253,7 @@ func TestChartPresetsWriteStorageType(t *testing.T) {
 		}
 	}
 
-	ephemeral := &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral}
+	ephemeral := &oecorev1.Storage{Type: oecorev1.StorageTypeEphemeral}
 	assert.Equal(t, ephemeral, storages["valkey-dev"], "valkey-dev")
 	assert.Equal(t, ephemeral, storages["valkey-dev-cluster"], "valkey-dev-cluster")
 	for name, size := range map[string]string{

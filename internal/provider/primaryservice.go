@@ -18,8 +18,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/openeverest/openeverest/v2/contract"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"

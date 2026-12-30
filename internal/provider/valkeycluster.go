@@ -20,8 +20,8 @@ import (
 	"net/url"
 	"strconv"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -195,7 +195,7 @@ func buildPodMetadata(c *controller.Context, tls definition.TLSParameters) (*val
 }
 
 // engineConfig returns the Valkey configuration of the engine parameters.
-func engineConfig(in *corev1alpha1.Instance) map[string]string {
+func engineConfig(in *oecorev1.Instance) map[string]string {
 	var cfg components.ValkeyEngineConfig
 	params := in.Spec.Components[common.ComponentEngine].Parameters
 	if params == nil || len(params.Raw) == 0 || json.Unmarshal(params.Raw, &cfg) != nil {
@@ -320,7 +320,7 @@ func buildExporterSpec(c *controller.Context) (valkeyv1alpha1.ExporterSpec, erro
 // componentResources returns the resources of a component, or fallback when
 // it does not set them. An empty object is a value, no requests and no
 // limits, that the fallback never fills in.
-func componentResources(component corev1alpha1.ComponentSpec, fallback corev1.ResourceRequirements) corev1.ResourceRequirements {
+func componentResources(component oecorev1.ComponentSpec, fallback corev1.ResourceRequirements) corev1.ResourceRequirements {
 	if component.Resources != nil {
 		return *component.Resources.DeepCopy()
 	}
@@ -339,7 +339,7 @@ func componentResources(component corev1alpha1.ComponentSpec, fallback corev1.Re
 // valkey-operator can neither add persistence to an existing cluster nor
 // remove it, which Validate and ValidateReferences reject. Should an
 // Instance lose its persistence anyway, its cluster keeps the volumes it has.
-func enginePersistence(c *controller.Context, engine corev1alpha1.ComponentSpec) (*valkeyv1alpha1.PersistenceSpec, error) {
+func enginePersistence(c *controller.Context, engine oecorev1.ComponentSpec) (*valkeyv1alpha1.PersistenceSpec, error) {
 	if hasPersistence(engine.Storage) {
 		return &valkeyv1alpha1.PersistenceSpec{
 			Size:             engine.Storage.Size,
@@ -358,7 +358,7 @@ func enginePersistence(c *controller.Context, engine corev1alpha1.ComponentSpec)
 
 // resolveEngineImage resolves the Valkey server image from the user override,
 // the selected version bundle, or the provider default.
-func resolveEngineImage(c *controller.Context, engine corev1alpha1.ComponentSpec) (string, error) {
+func resolveEngineImage(c *controller.Context, engine oecorev1.ComponentSpec) (string, error) {
 	if engine.Image != "" {
 		return engine.Image, nil
 	}
@@ -387,7 +387,7 @@ const clusterNameBudget = 43
 // validateClusterName mirrors the valkey-operator admission rule on the
 // ValkeyCluster name, so that a name too long for the instance's StatefulSets
 // fails validation instead of every apply of the ValkeyCluster.
-func validateClusterName(in *corev1alpha1.Instance, replicas int32) field.ErrorList {
+func validateClusterName(in *oecorev1.Instance, replicas int32) field.ErrorList {
 	shards := resolveShards(in)
 	indexDigits := len(strconv.Itoa(int(shards-1))) + len(strconv.Itoa(int(replicas)))
 	if maxLen := clusterNameBudget - indexDigits; len(in.Name) > maxLen {
@@ -401,7 +401,7 @@ func validateClusterName(in *corev1alpha1.Instance, replicas int32) field.ErrorL
 // resolveShards returns the number of shards for the Instance's topology.
 // The replication topology is always a single shard; the cluster topology
 // reads numShards from its topology config (defaulting to defaultClusterShards).
-func resolveShards(in *corev1alpha1.Instance) int32 {
+func resolveShards(in *oecorev1.Instance) int32 {
 	if in.GetTopologyType() != common.TopologyCluster {
 		return 1
 	}
@@ -416,13 +416,13 @@ func resolveShards(in *corev1alpha1.Instance) int32 {
 // replicasPerShard returns how many replicas the Instance asks for next to
 // each shard's primary: the engine's replicas, defaultReplicasPerShard unless
 // set.
-func replicasPerShard(in *corev1alpha1.Instance) int32 {
+func replicasPerShard(in *oecorev1.Instance) int32 {
 	return ptr.Deref(in.Spec.Components[common.ComponentEngine].Replicas, defaultReplicasPerShard)
 }
 
 // enginePods returns how many Valkey pods the Instance asks for: a primary and
 // its replicas in every shard.
-func enginePods(in *corev1alpha1.Instance) int32 {
+func enginePods(in *oecorev1.Instance) int32 {
 	return resolveShards(in) * (1 + replicasPerShard(in))
 }
 

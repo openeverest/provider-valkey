@@ -1,5 +1,5 @@
 # No monitoring component: the destination alone runs the exporter.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-valkey-monitoring

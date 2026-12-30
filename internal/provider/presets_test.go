@@ -24,8 +24,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller/validationtest"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller/validationtest"
 
 	"github.com/openeverest/provider-valkey/internal/common"
 )
@@ -35,7 +35,7 @@ const chartValuesPath = "../../charts/provider-valkey/values.yaml"
 // chartPreset is a ClusterInstancePreset the chart installs by default, as
 // an Instance built from its spec, and whether its values set default.
 type chartPreset struct {
-	instance  *corev1alpha1.Instance
+	instance  *oecorev1.Instance
 	isDefault bool
 }
 
@@ -67,7 +67,7 @@ func chartPresets(t *testing.T) map[string]chartPreset {
 		if !p.Enabled {
 			continue
 		}
-		var spec corev1alpha1.ClusterInstancePresetSpec
+		var spec oecorev1.ClusterInstancePresetSpec
 		// Strict, like the API server: a field the Instance does not have
 		// would be pruned from the preset without notice.
 		require.NoError(t, yaml.UnmarshalStrict(p.Spec, &spec), "preset %s", p.Name)
@@ -76,7 +76,7 @@ func chartPresets(t *testing.T) map[string]chartPreset {
 
 		name := values.Provider.ShortName + "-" + p.Name
 		presets[name] = chartPreset{
-			instance: &corev1alpha1.Instance{
+			instance: &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{Name: "from-" + name, Namespace: "default"},
 				Spec:       spec.InstanceSpec,
 			},
@@ -89,9 +89,9 @@ func chartPresets(t *testing.T) map[string]chartPreset {
 // defaultPresets returns the default preset of each topology, the enabled
 // one whose values set default, as an Instance, and fails unless every
 // topology has exactly one.
-func defaultPresets(t *testing.T) map[string]*corev1alpha1.Instance {
+func defaultPresets(t *testing.T) map[string]*oecorev1.Instance {
 	t.Helper()
-	defaults := map[string]*corev1alpha1.Instance{}
+	defaults := map[string]*oecorev1.Instance{}
 	for name, p := range chartPresets(t) {
 		if !p.isDefault {
 			continue
@@ -110,12 +110,12 @@ func defaultPresets(t *testing.T) map[string]*corev1alpha1.Instance {
 }
 
 // generatedProviderSpec reads the Provider spec the chart installs.
-func generatedProviderSpec(t *testing.T) corev1alpha1.ProviderSpec {
+func generatedProviderSpec(t *testing.T) oecorev1.ProviderSpec {
 	t.Helper()
 	data, err := os.ReadFile(providerSpecPath)
 	require.NoError(t, err)
 	var provider struct {
-		Spec corev1alpha1.ProviderSpec `json:"spec"`
+		Spec oecorev1.ProviderSpec `json:"spec"`
 	}
 	require.NoError(t, yaml.Unmarshal(data, &provider))
 	return provider.Spec

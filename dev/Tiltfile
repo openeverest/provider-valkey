@@ -49,14 +49,14 @@ install_openeverest = str2bool(os.getenv('INSTALL_OPENEVEREST', 'true'))
 # 2.0.0-alpha.2.next), no released core serves this provider: the chart
 # refuses to install on it, and the provider would stay unready. Run core main
 # instead, with OPENEVEREST_CHART_DIR and OPENEVEREST_IMAGE (see dev/README.md).
-openeverest_version = os.getenv('OPENEVEREST_VERSION', '2.0.0-alpha.2')
+openeverest_version = os.getenv('OPENEVEREST_VERSION', '2.0.0-rc.1')
 
 # Helm repository that hosts the OpenEverest core chart.
 openeverest_helm_repo = os.getenv(
     'OPENEVEREST_HELM_REPO', 'https://openeverest.github.io/helm-charts/')
 
 # Local OpenEverest core chart to install instead of the released one, e.g.
-# the charts/everest directory of an openeverest/helm-charts checkout; a
+# the charts/openeverest directory of an openeverest/openeverest checkout; a
 # relative path is taken from the repository root. Its dependencies must be
 # built (`helm dependency build`). Overrides OPENEVEREST_VERSION and
 # OPENEVEREST_HELM_REPO.

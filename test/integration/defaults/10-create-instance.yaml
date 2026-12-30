@@ -1,6 +1,6 @@
 # A minimal Instance with the monitoring component: only the types, and the
 # engine's storage, in memory only, are set.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-valkey-defaults-monitoring

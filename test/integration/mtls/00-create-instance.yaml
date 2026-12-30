@@ -1,6 +1,6 @@
 # A replication Instance that logs clients in by the Common Name of their
 # certificate, with client certificates still optional.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-valkey-mtls

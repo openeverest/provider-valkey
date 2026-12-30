@@ -3,8 +3,8 @@ package provider
 import (
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
@@ -40,7 +40,7 @@ func TestCleanupReclaimPolicy(t *testing.T) {
 			},
 		}
 	}
-	instance := func(parameters string) *corev1alpha1.Instance {
+	instance := func(parameters string) *oecorev1.Instance {
 		in := newTestInstance("", false)
 		if parameters != "" {
 			engineParameters(parameters)(in)

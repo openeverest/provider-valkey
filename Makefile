@@ -148,7 +148,7 @@ OPENEVEREST_CONTROLLER_IMG ?= ghcr.io/openeverest/openeverest-controller-dev:0.0
 # from, so that it matches the CRDs install-test-crds applies. Override it
 # (e.g. OPENEVEREST_REF=main) to build against another core ref.
 OPENEVEREST_REF ?= $(shell sed -n 's/.*"Hash":"\([0-9a-f]*\)".*/\1/p' \
-	"$$(go mod download -json github.com/openeverest/openeverest/v2 | sed -n 's/.*"Info": "\(.*\)",/\1/p')")
+	"$$(go mod download -json github.com/openeverest/openeverest/api/v2 | sed -n 's/.*"Info": "\(.*\)",/\1/p')")
 
 # Split IMG into repository and tag for the chart values.
 _IMG_REPO = $(firstword $(subst :, ,$(IMG)))
@@ -163,8 +163,8 @@ VICTORIA_METRICS_OPERATOR_VERSION ?= v0.75.1
 .PHONY: install-test-crds
 install-test-crds: helm-deps ## Install the CRDs required by the integration tests.
 	# The OpenEverest CRDs of the core revision pinned in go.mod.
-	go mod download github.com/openeverest/openeverest/v2
-	kubectl apply --server-side --force-conflicts -f "$$(go list -m -f '{{.Dir}}' github.com/openeverest/openeverest/v2)/config/crd/bases"
+	go mod download github.com/openeverest/openeverest/api/v2
+	kubectl apply --server-side --force-conflicts -f "$$(go list -m -f '{{.Dir}}' github.com/openeverest/openeverest/api/v2)/crds"
 	# The ValkeyCluster and ValkeyNode CRDs are bundled with the valkey-operator
 	# subchart. The integration tests simulate the operator by patching status,
 	# so the operator itself is not deployed.
@@ -179,7 +179,7 @@ install-test-crds: helm-deps ## Install the CRDs required by the integration tes
 .PHONY: install-provider-cr
 install-provider-cr: generate ## Install the Provider CR from the generated provider spec.
 	{ \
-		echo 'apiVersion: core.openeverest.io/v1alpha1'; \
+		echo 'apiVersion: core.openeverest.io/v1'; \
 		echo 'kind: Provider'; \
 		echo 'metadata:'; \
 		echo '  name: valkey'; \

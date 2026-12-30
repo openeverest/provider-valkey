@@ -5,8 +5,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
 
 	"github.com/openeverest/provider-valkey/internal/common"
@@ -40,7 +40,7 @@ func New(opts Options) *Provider {
 				valkeyv1alpha1.AddToScheme,
 				// Sync lists MonitoringBindings and the conformance harness's
 				// scheme has only the provider's types.
-				monitoringv1alpha1.AddToScheme,
+				monitoringv1.AddToScheme,
 				// Sync applies cert-manager Certificates for an issuer.
 				cmapi.AddToScheme,
 			},

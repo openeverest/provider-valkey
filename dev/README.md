@@ -53,8 +53,8 @@ All settings live in `dev/.env` (see `dev/.env.example`). Common options:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `INSTALL_OPENEVEREST` | `true` | Install the released OpenEverest core. |
-| `OPENEVEREST_VERSION` | `2.0.0-alpha.2` | Core chart version to install. |
-| `OPENEVEREST_CHART_DIR` | _(unset)_ | Install a local core chart (e.g. `../helm-charts/charts/everest`, relative to the repository root) instead of the released one. |
+| `OPENEVEREST_VERSION` | `2.0.0-rc.1` | Core chart version to install. |
+| `OPENEVEREST_CHART_DIR` | _(unset)_ | Install a local core chart (e.g. `../openeverest/charts/openeverest`, relative to the repository root) instead of the released one. |
 | `OPENEVEREST_IMAGE` | _(unset)_ | Core image (`repository:tag`) to run instead of the chart's. |
 | `PROVIDER_NAMESPACE` | `default` | Namespace for the provider + DB operator. |
 | `ENABLE_SEAWEEDFS` | `false` | Deploy SeaweedFS + a `BackupStorage` CR for backups. |
@@ -75,18 +75,17 @@ All settings live in `dev/.env` (see `dev/.env.example`). Common options:
 
 ## Developing against an unreleased core
 
-To test against core `main` without building it, install the core chart from
-an [openeverest/helm-charts](https://github.com/openeverest/helm-charts)
-checkout, at the commit the core pinned in `go.mod` requires, and run the image
-core's CI publishes from `main` (amd64 only). From the repository root:
+To test against core `main` without building it, install the core chart
+(`charts/openeverest`) from an
+[openeverest/openeverest](https://github.com/openeverest/openeverest) checkout,
+at the commit `go.mod` pins (`make openeverest-ref`), and run the image core's
+CI publishes from `main` (amd64 only). From the repository root:
 
 ```bash
-git clone https://github.com/openeverest/helm-charts ../helm-charts
-git -C ../helm-charts checkout "$(go list -m -f '{{.GoMod}}' github.com/openeverest/openeverest/v2 |
-  xargs sed -n 's|.*openeverest/helm-charts/charts/everest v[^ ]*-\([0-9a-f]\{12\}\)$|\1|p')"
-helm repo add percona https://percona.github.io/percona-helm-charts
-helm dependency build ../helm-charts/charts/everest
-OPENEVEREST_CHART_DIR=../helm-charts/charts/everest \
+git clone https://github.com/openeverest/openeverest ../openeverest
+git -C ../openeverest checkout "$(make -s openeverest-ref)"
+helm dependency build ../openeverest/charts/openeverest
+OPENEVEREST_CHART_DIR=../openeverest/charts/openeverest \
 OPENEVEREST_IMAGE=ghcr.io/openeverest/openeverest-dev:0.0.0 \
   tilt up -f dev/Tiltfile
 ```

@@ -72,7 +72,7 @@ spec:
       try:
         - patch:
             resource:
-              apiVersion: core.openeverest.io/v1alpha1
+              apiVersion: core.openeverest.io/v1
               kind: Instance
               metadata:
                 name: test-valkey-mtls
@@ -113,7 +113,7 @@ spec:
         - error:
             file: 40-errors.yaml
         - wait:
-            apiVersion: core.openeverest.io/v1alpha1
+            apiVersion: core.openeverest.io/v1
             kind: Instance
             name: test-valkey-mtls
             for:

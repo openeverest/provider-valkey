@@ -6,7 +6,7 @@
 #     company-ca), or
 #   - for certificateSecretName, a Secret with tls.crt, tls.key and ca.crt
 #     (see the README for the names the certificate must cover).
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: valkey-tls

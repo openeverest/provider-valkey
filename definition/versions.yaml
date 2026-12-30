@@ -14,7 +14,7 @@ componentTypes:
       image: valkey/valkey:9.0.6
     - version: "9.0.0"
       image: valkey/valkey:9.0.0
-      deprecated: true
+      stage: Deprecated
     - version: "8.1.1"
       image: valkey/valkey:8.1.1
   exporter:

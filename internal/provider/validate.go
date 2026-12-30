@@ -27,8 +27,8 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
 
 	"github.com/openeverest/provider-valkey/definition/components"
@@ -93,7 +93,7 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 	return controller.ValidationResult{Errors: errs, Warnings: warnings}
 }
 
-func validateStorageReclaimPolicy(in *corev1alpha1.Instance) field.ErrorList {
+func validateStorageReclaimPolicy(in *oecorev1.Instance) field.ErrorList {
 	var cfg components.ValkeyEngineConfig
 	params := in.Spec.Components[common.ComponentEngine].Parameters
 	if params == nil || json.Unmarshal(params.Raw, &cfg) != nil || cfg.StorageReclaimPolicy == "" {
@@ -114,7 +114,7 @@ func validateStorageReclaimPolicy(in *corev1alpha1.Instance) field.ErrorList {
 // on an Instance that keeps its data in memory only, with storage.type:
 // Ephemeral or stored without a size: it has no volumes to keep. A warning
 // rather than an error, since the policy is harmless there.
-func reclaimPolicyWarnings(in *corev1alpha1.Instance) []string {
+func reclaimPolicyWarnings(in *oecorev1.Instance) []string {
 	engine := in.Spec.Components[common.ComponentEngine]
 	if hasPersistence(engine.Storage) {
 		return nil
@@ -130,7 +130,7 @@ func reclaimPolicyWarnings(in *corev1alpha1.Instance) []string {
 }
 
 // componentsResources returns the resources of every component, by name.
-func componentsResources(in *corev1alpha1.Instance) map[string]*corev1.ResourceRequirements {
+func componentsResources(in *oecorev1.Instance) map[string]*corev1.ResourceRequirements {
 	resources := make(map[string]*corev1.ResourceRequirements, len(in.Spec.Components))
 	for name, component := range in.Spec.Components {
 		resources[name] = component.Resources
@@ -142,7 +142,7 @@ func componentsResources(in *corev1alpha1.Instance) map[string]*corev1.ResourceR
 // replaced as a whole, so an engine that sets any must set its memory limit:
 // a Valkey server without one grows until the node runs out of memory.
 // resources: {} sets none on purpose. No request may exceed its limit.
-func validateResources(in *corev1alpha1.Instance) field.ErrorList {
+func validateResources(in *oecorev1.Instance) field.ErrorList {
 	var errs field.ErrorList
 	for _, name := range slices.Sorted(maps.Keys(in.Spec.Components)) {
 		resources := in.Spec.Components[name].Resources
@@ -168,7 +168,7 @@ func validateResources(in *corev1alpha1.Instance) field.ErrorList {
 }
 
 // engineStorage returns the engine's storage, nil without one.
-func engineStorage(in *corev1alpha1.Instance) *corev1alpha1.Storage {
+func engineStorage(in *oecorev1.Instance) *oecorev1.Storage {
 	return in.Spec.Components[common.ComponentEngine].Storage
 }
 
@@ -177,7 +177,7 @@ func engineStorage(in *corev1alpha1.Instance) *corev1alpha1.Storage {
 // an Instance stored before storage.type without storage, or with a
 // Persistent one without a size (2.0.0-alpha.2's storage: {}), which then
 // meant in memory.
-func hasPersistence(storage *corev1alpha1.Storage) bool {
+func hasPersistence(storage *oecorev1.Storage) bool {
 	return storage != nil && !storage.IsEphemeral() && !storage.Size.IsZero()
 }
 
@@ -186,7 +186,7 @@ func hasPersistence(storage *corev1alpha1.Storage) bool {
 // ratchets it, so an Instance stored without storage keeps running in
 // memory. The CRD and the runtime check the rest: a Persistent storage needs
 // a size, an Ephemeral one takes neither a size nor a storage class.
-func validateStorage(in *corev1alpha1.Instance) field.ErrorList {
+func validateStorage(in *oecorev1.Instance) field.ErrorList {
 	if engineStorage(in) != nil {
 		return nil
 	}
@@ -202,7 +202,7 @@ func validateStorage(in *corev1alpha1.Instance) field.ErrorList {
 // Persistent one without a size, which runs in memory. ValidateReferences
 // checks the same against the live cluster when the reconciler has no
 // previous Instance.
-func validateStorageChange(in, old *corev1alpha1.Instance) field.ErrorList {
+func validateStorageChange(in, old *oecorev1.Instance) field.ErrorList {
 	if old == nil {
 		return nil
 	}
@@ -236,7 +236,7 @@ func isEmptyResources(resources *corev1.ResourceRequirements) bool {
 	return len(resources.Requests) == 0 && len(resources.Limits) == 0 && len(resources.Claims) == 0
 }
 
-func validateEngineConfig(in *corev1alpha1.Instance) field.ErrorList {
+func validateEngineConfig(in *oecorev1.Instance) field.ErrorList {
 	cfg := engineConfig(in)
 	path := componentsPath.Key(common.ComponentEngine).Child("parameters", "config")
 	var errs field.ErrorList
@@ -291,7 +291,7 @@ func validateStorageReferences(c *controller.Context) (field.ErrorList, error) {
 // rejects a new ValkeyCluster whose name contains a dot: its headless Service
 // valkey-<name> cannot carry one. Like the operator, it checks creates only,
 // so an existing instance can still be updated or deleted.
-func validateNameHasNoDot(in *corev1alpha1.Instance) field.ErrorList {
+func validateNameHasNoDot(in *oecorev1.Instance) field.ErrorList {
 	if !strings.Contains(in.Name, ".") {
 		return nil
 	}

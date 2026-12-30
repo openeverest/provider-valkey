@@ -1,5 +1,5 @@
 # The Instance admitted while the provider was down reports its error.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-valkey-admission

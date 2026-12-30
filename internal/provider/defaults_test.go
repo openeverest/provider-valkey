@@ -28,7 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 
 	"github.com/openeverest/provider-valkey/internal/common"
 )
@@ -40,7 +40,7 @@ const topologiesDir = "../../definition/topologies"
 type topologyDefinition struct {
 	Config struct {
 		Components map[string]struct {
-			Defaults *corev1alpha1.ComponentSpec `json:"defaults"`
+			Defaults *oecorev1.ComponentSpec `json:"defaults"`
 		} `json:"components"`
 	} `json:"config"`
 	UI map[string]any `json:"ui"`
@@ -124,21 +124,21 @@ func TestShapeDefaultsMatchTopologiesAndPresets(t *testing.T) {
 				if len(c.Defaults) == 0 {
 					continue
 				}
-				var spec corev1alpha1.ComponentSpec
+				var spec oecorev1.ComponentSpec
 				require.NoError(t, yaml.UnmarshalStrict(c.Defaults, &spec), "%s defaults", component)
 			}
 
 			// The shape, and nothing else.
 			engine := def.Config.Components[common.ComponentEngine].Defaults
 			require.NotNil(t, engine, "engine defaults")
-			assert.Equal(t, corev1alpha1.ComponentSpec{Replicas: new(defaultReplicasPerShard)}, *engine, "engine defaults carry the shape only")
+			assert.Equal(t, oecorev1.ComponentSpec{Replicas: new(defaultReplicasPerShard)}, *engine, "engine defaults carry the shape only")
 			assert.Nil(t, def.Config.Components[common.ComponentMonitoring].Defaults, "monitoring has no defaults")
 
 			// The default preset has the same shape, in memory only.
 			preset := presets[name].Spec.Components[common.ComponentEngine]
 			require.NotNil(t, preset.Replicas)
 			assert.Equal(t, defaultReplicasPerShard, *preset.Replicas)
-			assert.Equal(t, &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral}, preset.Storage,
+			assert.Equal(t, &oecorev1.Storage{Type: oecorev1.StorageTypeEphemeral}, preset.Storage,
 				"the default preset keeps the data in memory, which absent storage no longer means")
 			require.NotNil(t, preset.Resources, "the default preset sizes the engine")
 			if name == common.TopologyCluster {
@@ -157,7 +157,7 @@ func TestShapeDefaultsMatchTopologiesAndPresets(t *testing.T) {
 			assert.Equal(t, string(preset.Storage.Type), form["spec.components.engine.storage.type"],
 				"the form pre-selects the default preset's storage type")
 			assert.NotContains(t, form, "spec.components.engine.storage.size", "in memory, so the form pre-fills no disk")
-			assert.Equal(t, string(storageReclaimPolicy(&corev1alpha1.Instance{})), form["spec.components.engine.parameters.storageReclaimPolicy"],
+			assert.Equal(t, string(storageReclaimPolicy(&oecorev1.Instance{})), form["spec.components.engine.parameters.storageReclaimPolicy"],
 				"the form pre-fills what an unset storageReclaimPolicy means")
 			assertQuantity(t, exporterResources.Limits[corev1.ResourceCPU], form, "spec.components.monitoring.resources.limits.cpu")
 			assertQuantity(t, exporterResources.Limits[corev1.ResourceMemory], form, "spec.components.monitoring.resources.limits.memory")
@@ -201,7 +201,7 @@ func TestDefaultTopologyIsTheGoFallback(t *testing.T) {
 		assert.Equal(t, def.DefaultTopology, spec.DefaultTopology)
 	}
 
-	clusterSpec := func(topology *corev1alpha1.TopologySpec) any {
+	clusterSpec := func(topology *oecorev1.TopologySpec) any {
 		in := newTestInstance(`{"tls":{"mode":"disabled"}}`, true)
 		in.Spec.Topology = topology
 		c, _ := newTestContext(t, in, interceptor.Funcs{})
@@ -209,8 +209,8 @@ func TestDefaultTopologyIsTheGoFallback(t *testing.T) {
 		require.NoError(t, err)
 		return got
 	}
-	assert.Equal(t, clusterSpec(&corev1alpha1.TopologySpec{Type: def.DefaultTopology}), clusterSpec(nil),
+	assert.Equal(t, clusterSpec(&oecorev1.TopologySpec{Type: def.DefaultTopology}), clusterSpec(nil),
 		"an Instance without a topology runs as the default topology")
-	assert.Equal(t, clusterSpec(&corev1alpha1.TopologySpec{Type: def.DefaultTopology}), clusterSpec(&corev1alpha1.TopologySpec{}),
+	assert.Equal(t, clusterSpec(&oecorev1.TopologySpec{Type: def.DefaultTopology}), clusterSpec(&oecorev1.TopologySpec{}),
 		"an Instance with an empty topology type runs as the default topology")
 }

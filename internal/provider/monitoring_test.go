@@ -32,11 +32,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract/monitoring"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	"github.com/openeverest/openeverest/api/v2/contract/monitoring"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-valkey/internal/common"
 )
@@ -68,7 +68,7 @@ func testNode(name string, exporter, ready, observed bool) *valkeyv1alpha1.Valke
 
 func TestMonitoringSources(t *testing.T) {
 	t.Parallel()
-	endpoint := corev1alpha1.MetricsEndpoint{
+	endpoint := oecorev1.MetricsEndpoint{
 		Component: common.ComponentEngine,
 		Kind:      common.KindValkey,
 		PodSelector: map[string]string{
@@ -82,7 +82,7 @@ func TestMonitoringSources(t *testing.T) {
 	tests := []struct {
 		name string
 		objs []client.Object
-		want []corev1alpha1.MetricsEndpoint
+		want []oecorev1.MetricsEndpoint
 	}{
 		{name: "no cluster yet"},
 		{
@@ -104,19 +104,19 @@ func TestMonitoringSources(t *testing.T) {
 		{
 			name: "ready",
 			objs: []client.Object{testCluster(ptr.To(true)), testNode("n0", true, true, true)},
-			want: []corev1alpha1.MetricsEndpoint{endpoint},
+			want: []oecorev1.MetricsEndpoint{endpoint},
 		},
 		{
 			name: "rolling: one node still serves",
 			objs: []client.Object{
 				testCluster(ptr.To(true)), testNode("n0", true, false, false), testNode("n1", true, true, true),
 			},
-			want: []corev1alpha1.MetricsEndpoint{endpoint},
+			want: []oecorev1.MetricsEndpoint{endpoint},
 		},
 		{
 			name: "exporter left to the operator default",
 			objs: []client.Object{testCluster(nil), testNode("n0", true, true, true)},
-			want: []corev1alpha1.MetricsEndpoint{endpoint},
+			want: []oecorev1.MetricsEndpoint{endpoint},
 		},
 	}
 	for _, tt := range tests {
@@ -162,13 +162,13 @@ func TestMonitoringSourcesReadErrors(t *testing.T) {
 }
 
 // withDestination lists a destination named after the entry on the Instance.
-func withDestination(in *corev1alpha1.Instance, entry string) *corev1alpha1.Instance {
+func withDestination(in *oecorev1.Instance, entry string) *oecorev1.Instance {
 	if in.Spec.Monitoring == nil {
-		in.Spec.Monitoring = &corev1alpha1.InstanceMonitoringSpec{}
+		in.Spec.Monitoring = &oecorev1.InstanceMonitoringSpec{}
 	}
-	in.Spec.Monitoring.Destinations = append(in.Spec.Monitoring.Destinations, corev1alpha1.InstanceMonitoringDestination{
+	in.Spec.Monitoring.Destinations = append(in.Spec.Monitoring.Destinations, oecorev1.InstanceMonitoringDestination{
 		Name:           entry,
-		DestinationRef: commonv1alpha1.MonitoringDestinationRef{Name: entry},
+		DestinationRef: commonv1.MonitoringDestinationRef{Name: entry},
 	})
 	return in
 }
@@ -176,29 +176,33 @@ func withDestination(in *corev1alpha1.Instance, entry string) *corev1alpha1.Inst
 // metricsBinding is core's ExtensionManaged binding of the entry, of a class
 // that does or does not require metrics.
 func metricsBinding(entry string, requiresMetrics bool) []client.Object {
-	class := &monitoringv1alpha1.MonitoringClass{
+	var requires monitoringv1.SourceRequirements
+	if requiresMetrics {
+		requires.Metrics = &monitoringv1.MetricsRequirement{}
+	}
+	class := &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: entry},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
+		Spec: monitoringv1.MonitoringClassSpec{
 			ControllerName: "test.openeverest.io/" + entry,
-			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires: monitoringv1alpha1.SourceRequirements{Metrics: requiresMetrics},
+			ExtensionManaged: &monitoringv1.ExtensionManagedFulfilment{
+				Requires: requires,
 			},
 		},
 	}
-	binding := &monitoringv1alpha1.MonitoringBinding{
+	binding := &monitoringv1.MonitoringBinding{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      monitoring.BindingName(testInstance, entry),
 			Namespace: testNamespace,
 			Labels:    monitoring.BindingLabels(testInstance, entry, entry, entry),
 			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: testInstance, UID: "uid", Controller: ptr.To(true),
+				APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: testInstance, UID: "uid", Controller: ptr.To(true),
 			}},
 		},
-		Spec: monitoringv1alpha1.MonitoringBindingSpec{
-			InstanceRef:    commonv1alpha1.ObjectRef{Name: testInstance},
-			DestinationRef: commonv1alpha1.MonitoringDestinationRef{Kind: "MonitoringDestination", Name: entry},
-			ClassRef:       &commonv1alpha1.ObjectRef{Name: entry},
-			ExecutionMode:  corev1alpha1.MonitoringExecutionModeExtensionManaged,
+		Spec: monitoringv1.MonitoringBindingSpec{
+			InstanceRef:    commonv1.ObjectRef{Name: testInstance},
+			DestinationRef: commonv1.MonitoringDestinationRef{Kind: "MonitoringDestination", Name: entry},
+			ClassRef:       &commonv1.ObjectRef{Name: entry},
+			ExecutionMode:  oecorev1.MonitoringExecutionModeExtensionManaged,
 		},
 	}
 	return []client.Object{class, binding}
@@ -207,9 +211,9 @@ func metricsBinding(entry string, requiresMetrics bool) []client.Object {
 func TestBuildExporterSpec(t *testing.T) {
 	t.Parallel()
 	exporterSpec := testProviderSpec.DeepCopy()
-	exporterSpec.ComponentTypes[common.ComponentTypeExporter] = corev1alpha1.ComponentType{
+	exporterSpec.ComponentTypes[common.ComponentTypeExporter] = oecorev1.ComponentType{
 		DefaultVersion: "1.80.0",
-		Versions: []corev1alpha1.ComponentVersion{
+		Versions: []oecorev1.ComponentVersion{
 			{Version: "1.80.0", Image: "oliver006/redis_exporter:v1.80.0"},
 			{Version: "1.70.0", Image: "oliver006/redis_exporter:v1.70.0"},
 		},
@@ -220,7 +224,7 @@ func TestBuildExporterSpec(t *testing.T) {
 	exporterSpec.Versions[1].Components[common.ComponentMonitoring] = "1.70.0"
 
 	limits := corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m")}
-	withComponent := func(version string) *corev1alpha1.Instance {
+	withComponent := func(version string) *oecorev1.Instance {
 		in := newTestInstance("", true)
 		monitoringComponent := in.Spec.Components[common.ComponentMonitoring]
 		monitoringComponent.Version = version
@@ -228,14 +232,14 @@ func TestBuildExporterSpec(t *testing.T) {
 		in.Spec.Components[common.ComponentMonitoring] = monitoringComponent
 		return in
 	}
-	onBundle := func(in *corev1alpha1.Instance, bundle string) *corev1alpha1.Instance {
+	onBundle := func(in *oecorev1.Instance, bundle string) *oecorev1.Instance {
 		in.Spec.Version = bundle
 		return in
 	}
 
 	tests := []struct {
 		name          string
-		in            *corev1alpha1.Instance
+		in            *oecorev1.Instance
 		objs          []client.Object
 		wantEnabled   bool
 		wantImage     string
@@ -273,7 +277,7 @@ func TestBuildExporterSpec(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			provider := &corev1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: common.ProviderName}, Spec: *exporterSpec}
+			provider := &oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: common.ProviderName}, Spec: *exporterSpec}
 			cl := newFakeClient(t, append([]client.Object{tt.in, provider}, tt.objs...)...)
 			c := controller.NewContext(context.Background(), cl, tt.in, common.ProviderName)
 
@@ -347,8 +351,8 @@ func TestProviderDeclaresMonitoringContract(t *testing.T) {
 	assert.Equal(t, common.KindValkey, spec.ComponentTypes[common.ComponentTypeValkey].Kind)
 	assert.Empty(t, spec.ComponentTypes[common.ComponentTypeExporter].Kind)
 	require.NotNil(t, spec.Monitoring)
-	assert.Equal(t, map[string]corev1alpha1.MonitoringComponentType{
-		common.ComponentTypeValkey: {Metrics: corev1alpha1.MetricsSourceExporter},
+	assert.Equal(t, map[string]oecorev1.MonitoringComponentType{
+		common.ComponentTypeValkey: {Metrics: oecorev1.MetricsSourceExporter},
 	}, spec.Monitoring.ComponentTypes)
 	assert.Empty(t, spec.Monitoring.Integrations)
 }
