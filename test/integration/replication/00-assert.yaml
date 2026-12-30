@@ -10,13 +10,30 @@ spec:
   replicasPerShard: 1
   # valkey-operator rejects the deprecated field alongside its replacement.
   (replicas == null): true
+  # storage.size turns persistence on, with the volumes kept as the Instance
+  # asks (storageReclaimPolicy: Retain); the 2Gi memory limit caps the
+  # dataset at 75% of it.
+  persistence:
+    size: 10Gi
+    reclaimPolicy: Retain
+  config:
+    maxmemory: "1610612736"
   exporter:
     enabled: true
   scheduling:
-    node:
-      spread:
-        shard:
-          mode: Required
+    affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  core.openeverest.io/provider: valkey
+              matchLabelKeys:
+                - valkey.io/cluster
+                - valkey.io/shard-index
+              topologyKey: kubernetes.io/hostname
+    (node == null): true
   podMetadata:
     labels:
       core.openeverest.io/provider: valkey

@@ -17,6 +17,7 @@ package provider
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
@@ -25,9 +26,16 @@ import (
 )
 
 func TestBuildScheduling(t *testing.T) {
-	requiredShardSpread := &valkeyv1alpha1.NodeScheduling{
-		Spread: valkeyv1alpha1.NodeSpread{
-			Shard: valkeyv1alpha1.SpreadConstraint{Mode: valkeyv1alpha1.SpreadRequired},
+	preferredShardSpread := &corev1.Affinity{
+		PodAntiAffinity: &corev1.PodAntiAffinity{
+			PreferredDuringSchedulingIgnoredDuringExecution: []corev1.WeightedPodAffinityTerm{{
+				Weight: 100,
+				PodAffinityTerm: corev1.PodAffinityTerm{
+					LabelSelector:  &metav1.LabelSelector{MatchLabels: map[string]string{"core.openeverest.io/provider": "valkey"}},
+					MatchLabelKeys: []string{"valkey.io/cluster", "valkey.io/shard-index"},
+					TopologyKey:    "kubernetes.io/hostname",
+				},
+			}},
 		},
 	}
 	userAffinity := &corev1.Affinity{
@@ -49,17 +57,21 @@ func TestBuildScheduling(t *testing.T) {
 		want   *valkeyv1alpha1.SchedulingSpec
 	}{
 		{
-			name: "no policy requires shard members on separate nodes",
-			want: &valkeyv1alpha1.SchedulingSpec{Node: requiredShardSpread},
+			name: "no policy prefers shard members on separate nodes",
+			want: &valkeyv1alpha1.SchedulingSpec{Affinity: preferredShardSpread},
 		},
 		{
-			name: "policy without affinity keeps the default and passes the rest through",
+			name:   "empty policy sets no constraints",
+			policy: &commonv1alpha1.SchedulingPolicy{},
+			want:   &valkeyv1alpha1.SchedulingSpec{},
+		},
+		{
+			name: "policy without affinity replaces the default as a whole",
 			policy: &commonv1alpha1.SchedulingPolicy{
 				NodeSelector: map[string]string{"pool": "db"},
 				Tolerations:  []corev1.Toleration{{Key: "dedicated", Operator: corev1.TolerationOpExists}},
 			},
 			want: &valkeyv1alpha1.SchedulingSpec{
-				Node:         requiredShardSpread,
 				NodeSelector: map[string]string{"pool": "db"},
 				Tolerations:  []corev1.Toleration{{Key: "dedicated", Operator: corev1.TolerationOpExists}},
 			},
@@ -99,9 +111,7 @@ func TestBuildScheduling(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := buildScheduling("vk", tt.policy)
-			if !equality.Semantic.DeepEqual(got, tt.want) {
-				t.Fatalf("buildScheduling() =\n%+v\nwant\n%+v", got, tt.want)
-			}
+			assert.True(t, equality.Semantic.DeepEqual(got, tt.want), "buildScheduling() =\n%+v\nwant\n%+v", got, tt.want)
 		})
 	}
 }

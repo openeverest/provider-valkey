@@ -1,0 +1,15 @@
+# A minimal Instance with the monitoring component: only the types are set.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-valkey-defaults-monitoring
+spec:
+  providerRef:
+    name: valkey
+  topology:
+    type: replication
+  components:
+    engine:
+      type: valkey
+    monitoring:
+      type: exporter

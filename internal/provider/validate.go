@@ -22,8 +22,9 @@ import (
 	"slices"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/util/validation/field"
-	"k8s.io/utils/ptr"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
@@ -57,24 +58,32 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 	if engine.Replicas != nil && *engine.Replicas < 0 {
 		errs = append(errs, field.Invalid(enginePath.Child("replicas"), *engine.Replicas, "must not be negative"))
 	} else {
-		errs = append(errs, validateClusterName(instance, ptr.Deref(engine.Replicas, 0))...)
+		errs = append(errs, validateClusterName(instance, replicasPerShard(instance))...)
 	}
 	errs = append(errs, validateStorageReclaimPolicy(instance)...)
 	tlsErrs, warnings := validateTLS(&in.Provider.Spec, instance)
 	errs = append(errs, tlsErrs...)
+	warnings = append(warnings, reclaimPolicyWarnings(instance)...)
 	errs = append(errs, validateTLSTransition(instance, in.Old)...)
-	configErrs := validateEngineConfig(instance)
 	// Reconciliation validates a stored Instance without an Old object.
-	// Do not block it from reconciling unchanged legacy config.
-	unchanged := in.Old != nil && maps.Equal(engineConfig(instance), engineConfig(in.Old))
+	// Do not block it from reconciling what an earlier release accepted:
+	// legacy config, or resources from before their rules.
 	stored := in.Old == nil && instance.ResourceVersion != ""
-	if unchanged || stored {
-		for _, err := range configErrs {
-			warnings = append(warnings, err.Error())
+	ratchet := func(ruleErrs field.ErrorList, unchanged bool) {
+		if unchanged || stored {
+			for _, err := range ruleErrs {
+				warnings = append(warnings, err.Error())
+			}
+		} else {
+			errs = append(errs, ruleErrs...)
 		}
-	} else {
-		errs = append(errs, configErrs...)
 	}
+	ratchet(validateEngineConfig(instance),
+		in.Old != nil && maps.Equal(engineConfig(instance), engineConfig(in.Old)))
+	ratchet(validateResources(instance),
+		in.Old != nil && equality.Semantic.DeepEqual(componentsResources(instance), componentsResources(in.Old)))
+	ratchet(validateStorage(instance),
+		in.Old != nil && equality.Semantic.DeepEqual(instance.Spec.Components[common.ComponentEngine].Storage, in.Old.Spec.Components[common.ComponentEngine].Storage))
 
 	return controller.ValidationResult{Errors: errs, Warnings: warnings}
 }
@@ -94,6 +103,81 @@ func validateStorageReclaimPolicy(in *corev1alpha1.Instance) field.ErrorList {
 	}
 	path := componentsPath.Key(common.ComponentEngine).Child("parameters", "storageReclaimPolicy")
 	return field.ErrorList{field.NotSupported(path, cfg.StorageReclaimPolicy, supported)}
+}
+
+// reclaimPolicyWarnings warns that storageReclaimPolicy: Retain has no effect
+// on an Instance without storage.size: it runs without persistence, so it has
+// no volumes to keep. A warning rather than an error, since the policy is
+// harmless there.
+func reclaimPolicyWarnings(in *corev1alpha1.Instance) []string {
+	engine := in.Spec.Components[common.ComponentEngine]
+	if engine.Storage != nil && !engine.Storage.Size.IsZero() {
+		return nil
+	}
+	var cfg components.ValkeyEngineConfig
+	if engine.Parameters == nil || json.Unmarshal(engine.Parameters.Raw, &cfg) != nil ||
+		!strings.EqualFold(cfg.StorageReclaimPolicy, string(valkeyv1alpha1.PersistenceReclaimPolicyRetain)) {
+		return nil
+	}
+	path := componentsPath.Key(common.ComponentEngine).Child("parameters", "storageReclaimPolicy")
+	return []string{fmt.Sprintf("%s: Retain has no effect without storage.size: the instance keeps its data "+
+		"in memory only, so it has no volumes to keep", path)}
+}
+
+// componentsResources returns the resources of every component, by name.
+func componentsResources(in *corev1alpha1.Instance) map[string]*corev1.ResourceRequirements {
+	resources := make(map[string]*corev1.ResourceRequirements, len(in.Spec.Components))
+	for name, component := range in.Spec.Components {
+		resources[name] = component.Resources
+	}
+	return resources
+}
+
+// validateResources checks the resources of the components. resources is
+// replaced as a whole, so an engine that sets any must set its memory limit:
+// a Valkey server without one grows until the node runs out of memory.
+// resources: {} sets none on purpose. No request may exceed its limit.
+func validateResources(in *corev1alpha1.Instance) field.ErrorList {
+	var errs field.ErrorList
+	for _, name := range slices.Sorted(maps.Keys(in.Spec.Components)) {
+		resources := in.Spec.Components[name].Resources
+		if resources == nil {
+			continue
+		}
+		path := componentsPath.Key(name).Child("resources")
+		if name == common.ComponentEngine && !isEmptyResources(resources) {
+			if _, ok := resources.Limits[corev1.ResourceMemory]; !ok {
+				errs = append(errs, field.Required(path.Child("limits", "memory"),
+					"resources replaces the default as a whole, so set the memory limit with any other resource, or set resources: {} for no requests and no limits"))
+			}
+		}
+		for _, resource := range slices.Sorted(maps.Keys(resources.Requests)) {
+			request := resources.Requests[resource]
+			if limit, ok := resources.Limits[resource]; ok && request.Cmp(limit) > 0 {
+				errs = append(errs, field.Invalid(path.Child("requests").Key(string(resource)), request.String(),
+					fmt.Sprintf("must be less than or equal to the %s limit, %s", resource, limit.String())))
+			}
+		}
+	}
+	return errs
+}
+
+// validateStorage rejects a storage class without a size: without
+// storage.size the instance runs without persistence, so the class would be
+// ignored.
+func validateStorage(in *corev1alpha1.Instance) field.ErrorList {
+	storage := in.Spec.Components[common.ComponentEngine].Storage
+	if storage == nil || storage.StorageClass == nil || !storage.Size.IsZero() {
+		return nil
+	}
+	return field.ErrorList{field.Required(componentsPath.Key(common.ComponentEngine).Child("storage", "size"),
+		"storageClass needs a size: without storage.size the instance runs without persistence")}
+}
+
+// isEmptyResources reports whether resources sets no requests, no limits
+// and no claims: resources: {}.
+func isEmptyResources(resources *corev1.ResourceRequirements) bool {
+	return len(resources.Requests) == 0 && len(resources.Limits) == 0 && len(resources.Claims) == 0
 }
 
 func validateEngineConfig(in *corev1alpha1.Instance) field.ErrorList {
@@ -117,7 +201,39 @@ func validateEngineConfig(in *corev1alpha1.Instance) field.ErrorList {
 // ValkeyCluster, the cert-manager Certificate of an issuer, the Secret of
 // certificateSecretName and the instance's CA key.
 func (p *Provider) ValidateReferences(c *controller.Context) (field.ErrorList, error) {
-	return validateTLSReferences(c)
+	errs, err := validateTLSReferences(c)
+	if err != nil {
+		return nil, err
+	}
+	storageErrs, err := validateStorageReferences(c)
+	if err != nil {
+		return nil, err
+	}
+	return append(errs, storageErrs...), nil
+}
+
+// validateStorageReferences keeps persistence as the instance was created
+// with it: valkey-operator can neither add a volume to an existing cluster
+// nor remove one, so every Sync would fail.
+func validateStorageReferences(c *controller.Context) (field.ErrorList, error) {
+	live, err := liveCluster(c)
+	if err != nil || live == nil {
+		return nil, err
+	}
+	engine := c.Instance().Spec.Components[common.ComponentEngine]
+	sized := engine.Storage != nil && !engine.Storage.Size.IsZero()
+	path := componentsPath.Key(common.ComponentEngine).Child("storage", "size")
+	switch {
+	case sized && live.Spec.Persistence == nil:
+		return field.ErrorList{field.Forbidden(path,
+			"this instance was created without persistence, and valkey-operator cannot add it to an existing cluster: "+
+				"to keep the data on a volume, recreate the instance with storage.size set")}, nil
+	case !sized && live.Spec.Persistence != nil:
+		return field.ErrorList{field.Required(path,
+			"this instance was created with persistence, and valkey-operator cannot remove it from an existing cluster: "+
+				"set storage.size, at least "+live.Spec.Persistence.Size.String())}, nil
+	}
+	return nil, nil
 }
 
 // validateNameHasNoDot mirrors the valkey-operator rule, from v0.9.0, that

@@ -1,0 +1,31 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: defaults
+spec:
+  description: |
+    What an Instance that leaves fields out gets (spec 015): a minimal
+    Instance of each topology, which names only the engine's type, gets one
+    replica per shard and a preferred spread of each shard across nodes; the
+    cluster topology gets 3 shards, and an Instance without a topology runs
+    as replication. Capacity has no default: no requests or limits, no
+    maxmemory, and no persistence. The monitoring component without resources
+    gets an exporter limited to the provider's constant 100m CPU and 128Mi.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,valkeycluster -o yaml
+  steps:
+    - name: minimal-instances
+      try:
+        - apply:
+            file: 00-create-instances.yaml
+        - assert:
+            file: 00-assert.yaml
+
+    - name: minimal-monitoring
+      try:
+        - apply:
+            file: 10-create-instance.yaml
+        - assert:
+            file: 10-assert.yaml

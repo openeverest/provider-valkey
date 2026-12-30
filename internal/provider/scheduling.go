@@ -16,8 +16,13 @@ package provider
 
 import (
 	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	"github.com/openeverest/openeverest/v2/contract"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/openeverest/provider-valkey/internal/common"
 )
 
 // clusterPodLabel is set by the valkey-operator on every pod of a cluster.
@@ -25,25 +30,46 @@ import (
 // selects them all.
 const clusterPodLabel = "valkey.io/cluster"
 
-// buildScheduling places the pods of the named cluster from the engine's
-// scheduling policy. Unless the user brings their own affinity, the members of
-// each shard are required to run on separate nodes.
-func buildScheduling(clusterName string, policy *commonv1alpha1.SchedulingPolicy) *valkeyv1alpha1.SchedulingSpec {
-	scheduling := &valkeyv1alpha1.SchedulingSpec{}
-	if policy != nil {
-		scheduling.Affinity = policy.Affinity
-		scheduling.NodeSelector = policy.NodeSelector
-		scheduling.Tolerations = policy.Tolerations
-	}
-	if policy == nil || policy.Affinity == nil {
-		scheduling.Node = &valkeyv1alpha1.NodeScheduling{
-			Spread: valkeyv1alpha1.NodeSpread{
-				Shard: valkeyv1alpha1.SpreadConstraint{Mode: valkeyv1alpha1.SpreadRequired},
+// defaultSchedulingPolicy is the engine's scheduling policy when the Instance
+// does not set one: the members of each shard prefer separate nodes, as
+// valkey-operator recommends for availability, and still schedule on a
+// single node. The term selects the provider's pods, narrowed by
+// matchLabelKeys to those of the same cluster and shard as the pod being
+// scheduled, so the same value applies to every Instance. It is the
+// provider's documented placement, not a value written into the Instance.
+func defaultSchedulingPolicy() *commonv1alpha1.SchedulingPolicy {
+	return &commonv1alpha1.SchedulingPolicy{
+		Affinity: &corev1.Affinity{
+			PodAntiAffinity: &corev1.PodAntiAffinity{
+				PreferredDuringSchedulingIgnoredDuringExecution: []corev1.WeightedPodAffinityTerm{{
+					Weight: 100,
+					PodAffinityTerm: corev1.PodAffinityTerm{
+						LabelSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
+							contract.ProviderLabel: common.ProviderName,
+						}},
+						MatchLabelKeys: []string{clusterLabel, shardLabel},
+						TopologyKey:    corev1.LabelHostname,
+					},
+				}},
 			},
-		}
+		},
 	}
-	scheduling.TopologySpreadConstraints = controller.TopologySpreadConstraints(policy, map[string]string{
-		clusterPodLabel: clusterName,
-	})
-	return scheduling
+}
+
+// buildScheduling places the pods of the named cluster from the engine's
+// scheduling policy, or defaultSchedulingPolicy when it sets none. A policy
+// that is set replaces the provider's placement as a whole, so
+// schedulingPolicy: {} sets no constraints.
+func buildScheduling(clusterName string, policy *commonv1alpha1.SchedulingPolicy) *valkeyv1alpha1.SchedulingSpec {
+	if policy == nil {
+		policy = defaultSchedulingPolicy()
+	}
+	return &valkeyv1alpha1.SchedulingSpec{
+		Affinity:     policy.Affinity,
+		NodeSelector: policy.NodeSelector,
+		Tolerations:  policy.Tolerations,
+		TopologySpreadConstraints: controller.TopologySpreadConstraints(policy, map[string]string{
+			clusterPodLabel: clusterName,
+		}),
+	}
 }

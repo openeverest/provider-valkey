@@ -21,8 +21,14 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller/validationtest"
@@ -65,6 +71,78 @@ func monitoringParameters(raw string) func(*corev1alpha1.Instance) {
 		in.Spec.Components[common.ComponentMonitoring] = corev1alpha1.ComponentSpec{
 			Parameters: &runtime.RawExtension{Raw: []byte(raw)},
 		}
+	}
+}
+
+// engineResources sets the engine's resources.
+func engineResources(resources *corev1.ResourceRequirements) func(*corev1alpha1.Instance) {
+	return component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Resources = resources })
+}
+
+// withExporterResources adds the monitoring component with the resources.
+func withExporterResources(resources *corev1.ResourceRequirements) func(*corev1alpha1.Instance) {
+	return func(in *corev1alpha1.Instance) {
+		in.Spec.Components[common.ComponentMonitoring] = corev1alpha1.ComponentSpec{
+			Type:      common.ComponentTypeExporter,
+			Resources: resources,
+		}
+	}
+}
+
+// resourceList returns a list of one quantity.
+func resourceList(name corev1.ResourceName, quantity string) corev1.ResourceList {
+	return corev1.ResourceList{name: resource.MustParse(quantity)}
+}
+
+// Persistence stays as the instance was created: valkey-operator can
+// neither add a volume to an existing cluster nor remove one.
+func TestValidateStorageReferences(t *testing.T) {
+	ephemeral := healthyCluster(1, func(vc *valkeyv1alpha1.ValkeyCluster) { vc.Spec.Persistence = nil })
+	tests := []struct {
+		name    string
+		storage *corev1alpha1.Storage
+		live    *valkeyv1alpha1.ValkeyCluster
+		want    []string
+	}{
+		{name: "size on a new instance", storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")}},
+		{name: "no size on a new instance"},
+		{name: "size on a cluster with a volume", storage: &corev1alpha1.Storage{Size: resource.MustParse("20Gi")}, live: healthyCluster(1)},
+		{name: "no size on a cluster without a volume", live: ephemeral},
+		{name: "empty storage on a cluster without a volume", storage: &corev1alpha1.Storage{}, live: ephemeral},
+		{
+			name:    "size on a cluster without a volume",
+			storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")},
+			live:    ephemeral,
+			want:    []string{"spec.components[engine].storage.size"},
+		},
+		{name: "no size on a cluster with a volume", live: healthyCluster(1), want: []string{"spec.components[engine].storage.size"}},
+		{
+			name:    "empty storage on a cluster with a volume",
+			storage: &corev1alpha1.Storage{},
+			live:    healthyCluster(1),
+			want:    []string{"spec.components[engine].storage.size"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in := newTestInstance(`{"tls":{"mode":"disabled"}}`, false)
+			engine := in.Spec.Components[common.ComponentEngine]
+			engine.Storage = tt.storage
+			in.Spec.Components[common.ComponentEngine] = engine
+			var objs []client.Object
+			if tt.live != nil {
+				objs = append(objs, tt.live.DeepCopy())
+			}
+			c, _ := newTestContext(t, in, interceptor.Funcs{}, objs...)
+
+			errs, err := validateStorageReferences(c)
+			require.NoError(t, err)
+			var got []string
+			for _, e := range errs {
+				got = append(got, e.Field)
+			}
+			assert.Equal(t, tt.want, got, "errors: %v", errs)
+		})
 	}
 }
 
@@ -118,6 +196,25 @@ func TestValidate(t *testing.T) {
 		{
 			name: "storage reclaim policy delete", fixture: replicationFixture,
 			mutate: engineParameters(`{"storageReclaimPolicy":"Delete"}`),
+		},
+		{
+			name: "Retain without storage warns", fixture: replicationFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				engineParameters(`{"storageReclaimPolicy":"Retain"}`)(in)
+				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil })(in)
+			},
+			warns: true,
+		},
+		{
+			name: "Retain with storage", fixture: replicationFixture,
+			mutate: engineParameters(`{"storageReclaimPolicy":"Retain"}`),
+		},
+		{
+			name: "Delete without storage", fixture: replicationFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				engineParameters(`{"storageReclaimPolicy":"Delete"}`)(in)
+				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil })(in)
+			},
 		},
 		{
 			name: "unknown storage reclaim policy", fixture: replicationFixture,
@@ -475,6 +572,82 @@ func TestValidate(t *testing.T) {
 				in.Name = "cache.v2"
 				in.Status.Phase = corev1alpha1.InstancePhaseProvisioned
 			},
+		},
+		{name: "empty engine resources", fixture: replicationFixture, mutate: engineResources(&corev1.ResourceRequirements{})},
+		{
+			name: "no storage runs in memory", fixture: replicationFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil }),
+		},
+		{
+			name: "storage class without a size", fixture: replicationFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Storage = &corev1alpha1.Storage{StorageClass: new("fast")}
+			}),
+			want: []string{"spec.components[engine].storage.size"},
+		},
+		{
+			name: "reconciling a stored storage class without a size warns", fixture: replicationFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+					c.Storage = &corev1alpha1.Storage{StorageClass: new("fast")}
+				})(in)
+				in.ResourceVersion = "1"
+			},
+			warns: true,
+		},
+		{
+			name: "engine memory limit", fixture: replicationFixture,
+			mutate: engineResources(&corev1.ResourceRequirements{Limits: resourceList("memory", "1Gi")}),
+		},
+		{
+			name: "engine resources without a memory limit", fixture: replicationFixture,
+			mutate: engineResources(&corev1.ResourceRequirements{Limits: resourceList("cpu", "1")}),
+			want:   []string{"spec.components[engine].resources.limits.memory"},
+		},
+		{
+			name: "engine requests only", fixture: replicationFixture,
+			mutate: engineResources(&corev1.ResourceRequirements{Requests: resourceList("memory", "1Gi")}),
+			want:   []string{"spec.components[engine].resources.limits.memory"},
+		},
+		{
+			name: "engine request above its limit", fixture: replicationFixture,
+			mutate: engineResources(&corev1.ResourceRequirements{
+				Requests: resourceList("memory", "2Gi"),
+				Limits:   resourceList("memory", "1Gi"),
+			}),
+			want: []string{"spec.components[engine].resources.requests[memory]"},
+		},
+		{
+			name: "exporter without a memory limit", fixture: replicationFixture,
+			mutate: withExporterResources(&corev1.ResourceRequirements{Limits: resourceList("cpu", "100m")}),
+		},
+		{
+			name: "exporter request above its limit", fixture: replicationFixture,
+			mutate: withExporterResources(&corev1.ResourceRequirements{
+				Requests: resourceList("cpu", "200m"),
+				Limits:   resourceList("cpu", "100m"),
+			}),
+			want: []string{"spec.components[monitoring].resources.requests[cpu]"},
+		},
+		{
+			name: "unchanged resources without a memory limit warn", fixture: replicationFixture,
+			mutate: engineResources(&corev1.ResourceRequirements{Requests: resourceList("memory", "1Gi")}),
+			old:    engineResources(&corev1.ResourceRequirements{Requests: resourceList("memory", "1Gi")}),
+			warns:  true,
+		},
+		{
+			name: "reconciling stored resources without a memory limit warns", fixture: replicationFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				engineResources(&corev1.ResourceRequirements{Requests: resourceList("memory", "1Gi")})(in)
+				in.ResourceVersion = "1"
+			},
+			warns: true,
+		},
+		{
+			name: "changing resources must set the memory limit", fixture: replicationFixture,
+			mutate: engineResources(&corev1.ResourceRequirements{Requests: resourceList("memory", "2Gi")}),
+			old:    engineResources(&corev1.ResourceRequirements{Requests: resourceList("memory", "1Gi")}),
+			want:   []string{"spec.components[engine].resources.limits.memory"},
 		},
 		// The scrape parameters are deprecated and ignored, but earlier UIs
 		// wrote them into Instances, so they are still accepted.

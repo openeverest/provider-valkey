@@ -17,6 +17,7 @@ package provider
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -70,8 +71,9 @@ var resourceField = regexp.MustCompile(`^spec\.components\.(\w+)\.(?:resources\.
 // unit and writes a quantity string, so fractional CPU ("0.5") reaches the
 // API as a string it accepts. The engine's CPU is in cores, its memory and
 // disk in Gi; the exporter sidecar's CPU is in millicores and its memory in
-// Mi. The default and the smallest value a field offers must be valid
-// quantities.
+// Mi. The pre-fill and the smallest value a field offers must be valid
+// quantities. The disk has no pre-fill: persistence is opt-in. Only the
+// exporter's are required.
 func TestUIResourceFieldsAreQuantities(t *testing.T) {
 	units := map[string]map[string]string{
 		common.ComponentEngine:     {"cpu": "", "memory": "Gi", "size": "Gi"},
@@ -106,7 +108,24 @@ func TestUIResourceFieldsAreQuantities(t *testing.T) {
 			assert.Equal(t, label, params["unitLabel"], path)
 		}
 
-		for _, v := range []any{params["defaultValue"], validation["min"]} {
+		// Absent engine resources mean no limits and an absent disk no
+		// persistence, so the form requires none of them: a required one
+		// would also keep it from editing an Instance that leaves the field
+		// out. The exporter's limits are the exception: they are what makes
+		// switching the metrics toggle on add the monitoring component.
+		if component == common.ComponentMonitoring {
+			assert.Equal(t, true, validation["required"], "%s carries the metrics toggle", path)
+		} else {
+			assertNotRequired(t, validation, path)
+		}
+
+		values := []any{validation["min"]}
+		if kind == "size" {
+			assert.NotContains(t, params, "defaultValue", "%s: persistence is opt-in", path)
+		} else {
+			values = append(values, params["defaultValue"])
+		}
+		for _, v := range values {
 			n, ok := v.(float64)
 			require.True(t, ok, "%s needs a numeric defaultValue and min", path)
 			q, err := resource.ParseQuantity(strconv.FormatFloat(n, 'f', -1, 64) + unit)
@@ -118,6 +137,37 @@ func TestUIResourceFieldsAreQuantities(t *testing.T) {
 	// CPU, memory and disk of the engine and CPU and memory of the exporter,
 	// in both topologies.
 	assert.Equal(t, 10, checked)
+}
+
+// assertNotRequired checks that a field whose absence is documented is not
+// required by the form, in any mode.
+func assertNotRequired(t *testing.T, validation map[string]any, path string) {
+	t.Helper()
+	rules := []any{validation}
+	if modes, ok := validation["modes"].(map[string]any); ok {
+		for _, mode := range modes {
+			rules = append(rules, mode)
+		}
+	}
+	for _, rule := range rules {
+		r, _ := rule.(map[string]any)
+		assert.NotEqual(t, true, r["required"], "%s may be absent, so the form must not require it", path)
+	}
+}
+
+// The storage class may be absent: the cluster's default class applies.
+func TestUIStorageClassIsOptional(t *testing.T) {
+	var checked int
+	for _, field := range uiFields(t) {
+		path := field["path"].(string)
+		if !strings.HasSuffix(path, ".storage.storageClass") {
+			continue
+		}
+		checked++
+		validation, _ := field["validation"].(map[string]any)
+		assertNotRequired(t, validation, path)
+	}
+	assert.Equal(t, 2, checked)
 }
 
 var celPath = regexp.MustCompile(`(?:original\.)?(spec(?:\.\w+)+)`)
@@ -170,9 +220,17 @@ func TestUIEditRulesAcceptStringAndNumberValues(t *testing.T) {
 		prg, err := env.Program(ast)
 		require.NoError(t, err)
 		vars := map[string]any{"original": map[string]any{}}
+		// A has() guard names a prefix of a compared path: set the leaves only.
+		var paths []string
 		for _, m := range celPath.FindAllStringSubmatch(expr, -1) {
-			setPath(vars, m[1], form)
-			setPath(vars["original"].(map[string]any), m[1], original)
+			paths = append(paths, m[1])
+		}
+		for _, path := range paths {
+			if slices.ContainsFunc(paths, func(other string) bool { return strings.HasPrefix(other, path+".") }) {
+				continue
+			}
+			setPath(vars, path, form)
+			setPath(vars["original"].(map[string]any), path, original)
 		}
 		out, _, err := prg.Eval(vars)
 		if err != nil {

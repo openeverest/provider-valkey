@@ -207,10 +207,11 @@ spec:
           description: ClusterTopologyConfig defines configuration for the cluster topology.
           properties:
             numShards:
+              default: 3
               description: |-
                 NumShards is the number of shard groups in the Valkey cluster. Each shard
                 owns a subset of the 16384 hash slots. A Valkey cluster requires at least
-                three primaries, so the minimum is 3.
+                three primaries, so the minimum is 3, which is also the default.
               format: int32
               minimum: 3
               type: integer
@@ -336,6 +337,7 @@ spec:
               dataSource:
                 provider: storageClasses
               fieldParams:
+                helperText: Leave empty for the cluster's default storage class.
                 label: Storage class
                 modes:
                   edit:
@@ -345,6 +347,7 @@ spec:
             storageReclaimPolicy:
               fieldParams:
                 defaultValue: Delete
+                helperText: Whether the data volumes are kept or deleted when the instance is deleted. Without a disk the data is in memory only, so there is nothing to keep.
                 label: Data on deletion
                 options:
                   - label: Keep (Retain)
@@ -476,16 +479,16 @@ spec:
                 cpu:
                   fieldParams:
                     defaultValue: 1
+                    helperText: Leave empty for no limits.
                     label: CPU
                     unitLabel: CPU
                   path: spec.components.engine.resources.limits.cpu
                   uiType: quantity
                   validation:
                     min: 0.1
-                    required: true
                 disk:
                   fieldParams:
-                    defaultValue: 10
+                    helperText: Leave empty to keep the data in memory only. Persistence can only be set when the instance is created.
                     label: Disk
                     unit: Gi
                   path: spec.components.engine.storage.size
@@ -496,20 +499,22 @@ spec:
                     modes:
                       edit:
                         celExpressions:
-                          - celExpr: double(spec.components.engine.storage.size) >= double(original.spec.components.engine.storage.size)
-                            message: Disk size cannot be decreased
-                    required: true
+                          - celExpr: '!has(original.spec.components.engine.storage) || !has(original.spec.components.engine.storage.size) || (has(spec.components.engine.storage) && has(spec.components.engine.storage.size) && double(spec.components.engine.storage.size) >= double(original.spec.components.engine.storage.size))'
+                            message: Disk size cannot be decreased or removed
                 memory:
                   fieldParams:
                     defaultValue: 2
+                    helperText: Leave empty for no limits.
                     label: Memory
                     step: 0.1
                     unit: Gi
                   path: spec.components.engine.resources.limits.memory
                   uiType: quantity
                   validation:
+                    celExpressions:
+                      - celExpr: '!has(spec.components.engine.resources) || !has(spec.components.engine.resources.limits) || !has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.limits.memory)'
+                        message: 'Set a memory limit too: a CPU limit alone isn''t accepted'
                     min: 0.128
-                    required: true
               componentsOrder:
                 - cpu
                 - memory
@@ -625,6 +630,7 @@ spec:
               dataSource:
                 provider: storageClasses
               fieldParams:
+                helperText: Leave empty for the cluster's default storage class.
                 label: Storage class
                 modes:
                   edit:
@@ -634,6 +640,7 @@ spec:
             storageReclaimPolicy:
               fieldParams:
                 defaultValue: Delete
+                helperText: Whether the data volumes are kept or deleted when the instance is deleted. Without a disk the data is in memory only, so there is nothing to keep.
                 label: Data on deletion
                 options:
                   - label: Keep (Retain)
@@ -750,16 +757,16 @@ spec:
                 cpu:
                   fieldParams:
                     defaultValue: 1
+                    helperText: Leave empty for no limits.
                     label: CPU
                     unitLabel: CPU
                   path: spec.components.engine.resources.limits.cpu
                   uiType: quantity
                   validation:
                     min: 0.1
-                    required: true
                 disk:
                   fieldParams:
-                    defaultValue: 10
+                    helperText: Leave empty to keep the data in memory only. Persistence can only be set when the instance is created.
                     label: Disk
                     unit: Gi
                   path: spec.components.engine.storage.size
@@ -770,20 +777,22 @@ spec:
                     modes:
                       edit:
                         celExpressions:
-                          - celExpr: double(spec.components.engine.storage.size) >= double(original.spec.components.engine.storage.size)
-                            message: Disk size cannot be decreased
-                    required: true
+                          - celExpr: '!has(original.spec.components.engine.storage) || !has(original.spec.components.engine.storage.size) || (has(spec.components.engine.storage) && has(spec.components.engine.storage.size) && double(spec.components.engine.storage.size) >= double(original.spec.components.engine.storage.size))'
+                            message: Disk size cannot be decreased or removed
                 memory:
                   fieldParams:
                     defaultValue: 2
+                    helperText: Leave empty for no limits.
                     label: Memory
                     step: 0.1
                     unit: Gi
                   path: spec.components.engine.resources.limits.memory
                   uiType: quantity
                   validation:
+                    celExpressions:
+                      - celExpr: '!has(spec.components.engine.resources) || !has(spec.components.engine.resources.limits) || !has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.limits.memory)'
+                        message: 'Set a memory limit too: a CPU limit alone isn''t accepted'
                     min: 0.128
-                    required: true
               componentsOrder:
                 - cpu
                 - memory
