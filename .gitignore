@@ -1,5 +1,6 @@
 # generated binaries
 bin/
+/provider
 
 # Go build cache
 *.exe
