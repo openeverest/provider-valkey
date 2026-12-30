@@ -36,8 +36,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
 
 	"github.com/openeverest/provider-valkey/definition"
@@ -108,7 +108,7 @@ func tlsIssuedSecretName(instance string) string {
 
 // instanceTLS decodes the TLS parameters of in, with the defaults applied:
 // requireTLS, and an Issuer of cert-manager.io.
-func instanceTLS(in *corev1alpha1.Instance) (definition.TLSParameters, error) {
+func instanceTLS(in *oecorev1.Instance) (definition.TLSParameters, error) {
 	var params definition.Parameters
 	if raw := in.Spec.Parameters; raw != nil && len(raw.Raw) > 0 {
 		if err := json.Unmarshal(raw.Raw, &params); err != nil {
@@ -138,7 +138,7 @@ func instanceTLS(in *corev1alpha1.Instance) (definition.TLSParameters, error) {
 // tlsParameters returns the Instance's TLS parameters. The runtime has
 // checked them against their schema, and Validate reports what does not
 // decode.
-func tlsParameters(in *corev1alpha1.Instance) definition.TLSParameters {
+func tlsParameters(in *oecorev1.Instance) definition.TLSParameters {
 	tls, err := instanceTLS(in)
 	if err != nil {
 		return definition.TLSParameters{Mode: definition.TLSModeRequire}

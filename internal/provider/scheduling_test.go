@@ -17,8 +17,8 @@ package provider
 import (
 	"testing"
 
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/stretchr/testify/assert"
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -53,7 +53,7 @@ func TestBuildScheduling(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		policy *commonv1alpha1.SchedulingPolicy
+		policy *commonv1.SchedulingPolicy
 		want   *valkeyv1alpha1.SchedulingSpec
 	}{
 		{
@@ -62,12 +62,12 @@ func TestBuildScheduling(t *testing.T) {
 		},
 		{
 			name:   "empty policy sets no constraints",
-			policy: &commonv1alpha1.SchedulingPolicy{},
+			policy: &commonv1.SchedulingPolicy{},
 			want:   &valkeyv1alpha1.SchedulingSpec{},
 		},
 		{
 			name: "policy without affinity replaces the default as a whole",
-			policy: &commonv1alpha1.SchedulingPolicy{
+			policy: &commonv1.SchedulingPolicy{
 				NodeSelector: map[string]string{"pool": "db"},
 				Tolerations:  []corev1.Toleration{{Key: "dedicated", Operator: corev1.TolerationOpExists}},
 			},
@@ -78,17 +78,17 @@ func TestBuildScheduling(t *testing.T) {
 		},
 		{
 			name:   "user affinity replaces the default",
-			policy: &commonv1alpha1.SchedulingPolicy{Affinity: userAffinity},
+			policy: &commonv1.SchedulingPolicy{Affinity: userAffinity},
 			want:   &valkeyv1alpha1.SchedulingSpec{Affinity: userAffinity},
 		},
 		{
 			name:   "empty affinity sets no constraints",
-			policy: &commonv1alpha1.SchedulingPolicy{Affinity: &corev1.Affinity{}},
+			policy: &commonv1.SchedulingPolicy{Affinity: &corev1.Affinity{}},
 			want:   &valkeyv1alpha1.SchedulingSpec{Affinity: &corev1.Affinity{}},
 		},
 		{
 			name: "spread constraints without a selector count the cluster's pods",
-			policy: &commonv1alpha1.SchedulingPolicy{
+			policy: &commonv1.SchedulingPolicy{
 				Affinity: &corev1.Affinity{},
 				TopologySpreadConstraints: &[]corev1.TopologySpreadConstraint{
 					{MaxSkew: 1, TopologyKey: corev1.LabelTopologyZone, WhenUnsatisfiable: corev1.ScheduleAnyway},

@@ -15,9 +15,9 @@
 package provider
 
 import (
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -37,8 +37,8 @@ const clusterPodLabel = "valkey.io/cluster"
 // matchLabelKeys to those of the same cluster and shard as the pod being
 // scheduled, so the same value applies to every Instance. It is the
 // provider's documented placement, not a value written into the Instance.
-func defaultSchedulingPolicy() *commonv1alpha1.SchedulingPolicy {
-	return &commonv1alpha1.SchedulingPolicy{
+func defaultSchedulingPolicy() *commonv1.SchedulingPolicy {
+	return &commonv1.SchedulingPolicy{
 		Affinity: &corev1.Affinity{
 			PodAntiAffinity: &corev1.PodAntiAffinity{
 				PreferredDuringSchedulingIgnoredDuringExecution: []corev1.WeightedPodAffinityTerm{{
@@ -60,7 +60,7 @@ func defaultSchedulingPolicy() *commonv1alpha1.SchedulingPolicy {
 // scheduling policy, or defaultSchedulingPolicy when it sets none. A policy
 // that is set replaces the provider's placement as a whole, so
 // schedulingPolicy: {} sets no constraints.
-func buildScheduling(clusterName string, policy *commonv1alpha1.SchedulingPolicy) *valkeyv1alpha1.SchedulingSpec {
+func buildScheduling(clusterName string, policy *commonv1.SchedulingPolicy) *valkeyv1alpha1.SchedulingSpec {
 	if policy == nil {
 		policy = defaultSchedulingPolicy()
 	}

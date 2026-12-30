@@ -1,5 +1,5 @@
 # Changes the CPU limit and keeps only the error the stored Instance has.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-valkey-admission

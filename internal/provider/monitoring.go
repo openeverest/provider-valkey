@@ -25,8 +25,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-valkey/internal/common"
 )
@@ -46,12 +46,12 @@ var _ controller.MonitoringSourcesProvider = (*Provider)(nil)
 // published while the live ValkeyCluster runs the sidecar and a ValkeyNode
 // running it is ready, so rolling the pods keeps it published. Monitoring
 // extensions turn it into scrape objects.
-func (p *Provider) MonitoringSources(c *controller.Context) (*corev1alpha1.MonitoringSources, error) {
+func (p *Provider) MonitoringSources(c *controller.Context) (*oecorev1.MonitoringSources, error) {
 	live, err := liveCluster(c)
 	if err != nil {
 		return nil, err
 	}
-	sources := &corev1alpha1.MonitoringSources{}
+	sources := &oecorev1.MonitoringSources{}
 	if live == nil || !exporterEnabled(live.Spec.Exporter) {
 		return sources, nil
 	}
@@ -62,7 +62,7 @@ func (p *Provider) MonitoringSources(c *controller.Context) (*corev1alpha1.Monit
 	if !serving {
 		return sources, nil
 	}
-	sources.Metrics = []corev1alpha1.MetricsEndpoint{{
+	sources.Metrics = []oecorev1.MetricsEndpoint{{
 		Component: common.ComponentEngine,
 		Kind:      common.KindValkey,
 		PodSelector: map[string]string{

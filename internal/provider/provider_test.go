@@ -21,11 +21,11 @@ import (
 	"slices"
 	"testing"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -44,15 +44,15 @@ const (
 
 // testProviderSpec carries the version catalog the provider resolves engine
 // versions from.
-var testProviderSpec = corev1alpha1.ProviderSpec{
-	Components: map[string]corev1alpha1.Component{
+var testProviderSpec = oecorev1.ProviderSpec{
+	Components: map[string]oecorev1.Component{
 		common.ComponentEngine:     {Type: common.ComponentTypeValkey},
 		common.ComponentMonitoring: {Type: common.ComponentTypeExporter},
 	},
-	ComponentTypes: map[string]corev1alpha1.ComponentType{
+	ComponentTypes: map[string]oecorev1.ComponentType{
 		common.ComponentTypeValkey: {
 			DefaultVersion: "9.0.0",
-			Versions: []corev1alpha1.ComponentVersion{
+			Versions: []oecorev1.ComponentVersion{
 				{Version: "9.1.2", Image: "valkey/valkey:9.1.2"},
 				{Version: "9.0.0", Image: "valkey/valkey:9.0.0"},
 				{Version: "8.1.1", Image: "valkey/valkey:8.1.1"},
@@ -60,7 +60,7 @@ var testProviderSpec = corev1alpha1.ProviderSpec{
 		},
 	},
 	DefaultVersion: "9.0",
-	Versions: []corev1alpha1.VersionBundle{
+	Versions: []oecorev1.VersionBundle{
 		{Name: "9.0", Components: map[string]string{common.ComponentEngine: "9.0.0"}},
 		{Name: "8.1", Components: map[string]string{common.ComponentEngine: "8.1.1"}},
 	},
@@ -68,17 +68,17 @@ var testProviderSpec = corev1alpha1.ProviderSpec{
 
 // newTestInstance builds an Instance with the given raw spec.parameters
 // (empty for none).
-func newTestInstance(parameters string, monitoring bool) *corev1alpha1.Instance {
-	engine := corev1alpha1.ComponentSpec{Type: common.ComponentTypeValkey}
-	components := map[string]corev1alpha1.ComponentSpec{common.ComponentEngine: engine}
+func newTestInstance(parameters string, monitoring bool) *oecorev1.Instance {
+	engine := oecorev1.ComponentSpec{Type: common.ComponentTypeValkey}
+	components := map[string]oecorev1.ComponentSpec{common.ComponentEngine: engine}
 	if monitoring {
-		components[common.ComponentMonitoring] = corev1alpha1.ComponentSpec{Type: common.ComponentTypeExporter}
+		components[common.ComponentMonitoring] = oecorev1.ComponentSpec{Type: common.ComponentTypeExporter}
 	}
-	in := &corev1alpha1.Instance{
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: testInstance, Namespace: testNamespace, UID: "uid"},
-		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: commonv1alpha1.ObjectRef{Name: common.ProviderName},
-			Topology:    &corev1alpha1.TopologySpec{Type: common.TopologyReplication},
+		Spec: oecorev1.InstanceSpec{
+			ProviderRef: commonv1.ObjectRef{Name: common.ProviderName},
+			Topology:    &oecorev1.TopologySpec{Type: common.TopologyReplication},
 			Components:  components,
 		},
 	}
@@ -92,7 +92,7 @@ func newTestScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{
-		corev1.AddToScheme, corev1alpha1.AddToScheme, valkeyv1alpha1.AddToScheme, monitoringv1alpha1.AddToScheme,
+		corev1.AddToScheme, oecorev1.AddToScheme, valkeyv1alpha1.AddToScheme, monitoringv1.AddToScheme,
 		cmapi.AddToScheme,
 	} {
 		if err := add(scheme); err != nil {
@@ -104,9 +104,9 @@ func newTestScheme(t *testing.T) *runtime.Scheme {
 
 // newTestContext returns a provider context over a fake cluster holding the
 // Instance, the Provider and objs.
-func newTestContext(t *testing.T, in *corev1alpha1.Instance, funcs interceptor.Funcs, objs ...client.Object) (*controller.Context, client.Client) {
+func newTestContext(t *testing.T, in *oecorev1.Instance, funcs interceptor.Funcs, objs ...client.Object) (*controller.Context, client.Client) {
 	t.Helper()
-	providerObj := &corev1alpha1.Provider{
+	providerObj := &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: common.ProviderName},
 		Spec:       testProviderSpec,
 	}

@@ -30,8 +30,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller/validationtest"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller/validationtest"
 
 	"github.com/openeverest/provider-valkey/internal/common"
 )
@@ -43,8 +43,8 @@ const (
 )
 
 // component applies mutate to the named component of the Instance.
-func component(name string, mutate func(*corev1alpha1.ComponentSpec)) func(*corev1alpha1.Instance) {
-	return func(in *corev1alpha1.Instance) {
+func component(name string, mutate func(*oecorev1.ComponentSpec)) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
 		c := in.Spec.Components[name]
 		mutate(&c)
 		in.Spec.Components[name] = c
@@ -52,37 +52,37 @@ func component(name string, mutate func(*corev1alpha1.ComponentSpec)) func(*core
 }
 
 // engineParameters sets the engine's raw parameters.
-func engineParameters(raw string) func(*corev1alpha1.Instance) {
-	return component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+func engineParameters(raw string) func(*oecorev1.Instance) {
+	return component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 		c.Parameters = &runtime.RawExtension{Raw: []byte(raw)}
 	})
 }
 
 // instanceParameters sets the raw spec.parameters.
-func instanceParameters(raw string) func(*corev1alpha1.Instance) {
-	return func(in *corev1alpha1.Instance) {
+func instanceParameters(raw string) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
 		in.Spec.Parameters = &runtime.RawExtension{Raw: []byte(raw)}
 	}
 }
 
 // monitoringParameters adds the monitoring component with the raw parameters.
-func monitoringParameters(raw string) func(*corev1alpha1.Instance) {
-	return func(in *corev1alpha1.Instance) {
-		in.Spec.Components[common.ComponentMonitoring] = corev1alpha1.ComponentSpec{
+func monitoringParameters(raw string) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
+		in.Spec.Components[common.ComponentMonitoring] = oecorev1.ComponentSpec{
 			Parameters: &runtime.RawExtension{Raw: []byte(raw)},
 		}
 	}
 }
 
 // engineResources sets the engine's resources.
-func engineResources(resources *corev1.ResourceRequirements) func(*corev1alpha1.Instance) {
-	return component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Resources = resources })
+func engineResources(resources *corev1.ResourceRequirements) func(*oecorev1.Instance) {
+	return component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) { c.Resources = resources })
 }
 
 // withExporterResources adds the monitoring component with the resources.
-func withExporterResources(resources *corev1.ResourceRequirements) func(*corev1alpha1.Instance) {
-	return func(in *corev1alpha1.Instance) {
-		in.Spec.Components[common.ComponentMonitoring] = corev1alpha1.ComponentSpec{
+func withExporterResources(resources *corev1.ResourceRequirements) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
+		in.Spec.Components[common.ComponentMonitoring] = oecorev1.ComponentSpec{
 			Type:      common.ComponentTypeExporter,
 			Resources: resources,
 		}
@@ -90,18 +90,18 @@ func withExporterResources(resources *corev1.ResourceRequirements) func(*corev1a
 }
 
 // withStorage sets the engine's storage; nil removes it.
-func withStorage(storage *corev1alpha1.Storage) func(*corev1alpha1.Instance) {
-	return component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = storage })
+func withStorage(storage *oecorev1.Storage) func(*oecorev1.Instance) {
+	return component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) { c.Storage = storage })
 }
 
 // ephemeralStorage keeps the data in memory only.
-func ephemeralStorage() *corev1alpha1.Storage {
-	return &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral}
+func ephemeralStorage() *oecorev1.Storage {
+	return &oecorev1.Storage{Type: oecorev1.StorageTypeEphemeral}
 }
 
 // persistentStorage keeps the data on volumes of size.
-func persistentStorage(size string) *corev1alpha1.Storage {
-	return &corev1alpha1.Storage{Type: corev1alpha1.StorageTypePersistent, Size: resource.MustParse(size)}
+func persistentStorage(size string) *oecorev1.Storage {
+	return &oecorev1.Storage{Type: oecorev1.StorageTypePersistent, Size: resource.MustParse(size)}
 }
 
 // resourceList returns a list of one quantity.
@@ -115,32 +115,32 @@ func resourceList(name corev1.ResourceName, quantity string) corev1.ResourceList
 // size are in memory.
 func TestValidateStorageReferences(t *testing.T) {
 	ephemeral := healthyCluster(1, func(vc *valkeyv1alpha1.ValkeyCluster) { vc.Spec.Persistence = nil })
-	inMemory := &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral}
-	sized := &corev1alpha1.Storage{Type: corev1alpha1.StorageTypePersistent, Size: resource.MustParse("10Gi")}
+	inMemory := &oecorev1.Storage{Type: oecorev1.StorageTypeEphemeral}
+	sized := &oecorev1.Storage{Type: oecorev1.StorageTypePersistent, Size: resource.MustParse("10Gi")}
 	const typePath = "spec.components[engine].storage.type"
 	tests := []struct {
 		name    string
-		storage *corev1alpha1.Storage
+		storage *oecorev1.Storage
 		live    *valkeyv1alpha1.ValkeyCluster
 		want    []string
 	}{
 		{name: "Persistent on a new instance", storage: sized},
 		{name: "Ephemeral on a new instance", storage: inMemory},
 		{name: "no storage on a new instance"},
-		{name: "size on a cluster with a volume", storage: &corev1alpha1.Storage{Size: resource.MustParse("20Gi")}, live: healthyCluster(1)},
+		{name: "size on a cluster with a volume", storage: &oecorev1.Storage{Size: resource.MustParse("20Gi")}, live: healthyCluster(1)},
 		{name: "Ephemeral on a cluster without a volume", storage: inMemory, live: ephemeral},
 		{name: "no storage on a cluster without a volume", live: ephemeral},
-		{name: "empty storage on a cluster without a volume", storage: &corev1alpha1.Storage{}, live: ephemeral},
+		{name: "empty storage on a cluster without a volume", storage: &oecorev1.Storage{}, live: ephemeral},
 		{name: "Persistent on a cluster without a volume", storage: sized, live: ephemeral, want: []string{typePath}},
 		{name: "Ephemeral on a cluster with a volume", storage: inMemory, live: healthyCluster(1), want: []string{typePath}},
 		{
 			name:    "Ephemeral with a size on a cluster with a volume",
-			storage: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral, Size: resource.MustParse("10Gi")},
+			storage: &oecorev1.Storage{Type: oecorev1.StorageTypeEphemeral, Size: resource.MustParse("10Gi")},
 			live:    healthyCluster(1),
 			want:    []string{typePath},
 		},
 		{name: "no storage on a cluster with a volume", live: healthyCluster(1), want: []string{typePath}},
-		{name: "empty storage on a cluster with a volume", storage: &corev1alpha1.Storage{}, live: healthyCluster(1), want: []string{typePath}},
+		{name: "empty storage on a cluster with a volume", storage: &oecorev1.Storage{}, live: healthyCluster(1), want: []string{typePath}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -171,8 +171,8 @@ func TestValidateEngineConfigLimit(t *testing.T) {
 	for i := 0; i < 1000; i++ {
 		config[fmt.Sprintf("key-%d", i)] = "value"
 	}
-	instance := &corev1alpha1.Instance{}
-	instance.Spec.Components = map[string]corev1alpha1.ComponentSpec{common.ComponentEngine: {}}
+	instance := &oecorev1.Instance{}
+	instance.Spec.Components = map[string]oecorev1.ComponentSpec{common.ComponentEngine: {}}
 	setConfig := func() {
 		raw, err := json.Marshal(map[string]any{"config": config})
 		if err != nil {
@@ -200,9 +200,9 @@ func TestValidate(t *testing.T) {
 	tests := []struct {
 		name    string
 		fixture string
-		mutate  func(*corev1alpha1.Instance)
+		mutate  func(*oecorev1.Instance)
 		// old turns the fixture into the stored Instance of an update; nil validates a create.
-		old  func(*corev1alpha1.Instance)
+		old  func(*oecorev1.Instance)
 		want []string
 		// warns is whether Validate returns warnings.
 		warns bool
@@ -219,7 +219,7 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name: "Retain with Ephemeral warns", fixture: replicationFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				engineParameters(`{"storageReclaimPolicy":"Retain"}`)(in)
 				withStorage(ephemeralStorage())(in)
 			},
@@ -231,14 +231,14 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name: "Delete with Ephemeral", fixture: replicationFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				engineParameters(`{"storageReclaimPolicy":"Delete"}`)(in)
 				withStorage(ephemeralStorage())(in)
 			},
 		},
 		{
 			name: "reconciling a stored Instance without storage, asking to retain, warns", fixture: replicationFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				engineParameters(`{"storageReclaimPolicy":"Retain"}`)(in)
 				withStorage(nil)(in)
 				in.ResourceVersion = "1"
@@ -252,7 +252,7 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name: "uppercase engine config", fixture: replicationFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				engineParameters(`{"config":{"MaxMemory":"1gb"}}`)(in)
 				in.CreationTimestamp = metav1.Now()
 			},
@@ -271,7 +271,7 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name: "reconciling stored legacy config warns", fixture: replicationFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				engineParameters(`{"config":{"MaxMemory":"1gb"}}`)(in)
 				in.CreationTimestamp = metav1.Now()
 				in.ResourceVersion = "1"
@@ -287,24 +287,24 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "no topology type",
 			fixture: replicationFixture,
-			mutate:  func(in *corev1alpha1.Instance) { in.Spec.Topology = nil },
+			mutate:  func(in *oecorev1.Instance) { in.Spec.Topology = nil },
 		},
 		{
 			name:    "unknown version",
 			fixture: replicationFixture,
-			mutate:  func(in *corev1alpha1.Instance) { in.Spec.Version = "7.2" },
+			mutate:  func(in *oecorev1.Instance) { in.Spec.Version = "7.2" },
 			want:    []string{"spec.version"},
 		},
 		{
 			name:    "engine type other than valkey",
 			fixture: replicationFixture,
-			mutate:  component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Type = "redis" }),
+			mutate:  component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) { c.Type = "redis" }),
 			want:    []string{"spec.components[engine].type"},
 		},
 		{
 			name:    "fewer than three shards",
 			fixture: clusterFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				in.Spec.Topology.Parameters = &runtime.RawExtension{Raw: []byte(`{"numShards":2}`)}
 			},
 			want: []string{"spec.topology.parameters.numShards"},
@@ -318,13 +318,13 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "missing engine",
 			fixture: clusterFixture,
-			mutate:  func(in *corev1alpha1.Instance) { delete(in.Spec.Components, common.ComponentEngine) },
+			mutate:  func(in *oecorev1.Instance) { delete(in.Spec.Components, common.ComponentEngine) },
 			want:    []string{"spec.components[engine]"},
 		},
 		{
 			name:    "missing engine without a topology type",
 			fixture: replicationFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				in.Spec.Topology = nil
 				delete(in.Spec.Components, common.ComponentEngine)
 			},
@@ -333,9 +333,9 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "negative engine replicas without a topology type",
 			fixture: replicationFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				in.Spec.Topology = nil
-				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Replicas = new(int32(-1)) })(in)
+				component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) { c.Replicas = new(int32(-1)) })(in)
 			},
 			want: []string{"spec.components[engine].replicas"},
 		},
@@ -370,43 +370,30 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "certificate user needs Valkey 9.0",
 			fixture: replicationFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				in.Spec.Version = "8.1"
 				instanceParameters(`{"tls":{"certificateUser":"cn"}}`)(in)
 			},
 			want: []string{"spec.parameters.tls.certificateUser"},
 		},
 		{
-			name:    "certificate user on a custom image is left to the operator",
-			fixture: replicationFixture,
-			mutate: func(in *corev1alpha1.Instance) {
-				// The topologies' supportedFields do not offer image.
-				in.Spec.Topology = nil
-				in.Spec.Version = "8.1"
-				instanceParameters(`{"tls":{"certificateUser":"cn"}}`)(in)
-				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
-					c.Image = "registry.example/valkey:custom"
-				})(in)
-			},
-		},
-		{
 			name:    "running instance keeps requiring client certificates",
 			fixture: replicationFixture,
 			mutate:  instanceParameters(`{"tls":{"clientAuth":"required","certificateUser":"cn"}}`),
-			old: func(in *corev1alpha1.Instance) {
+			old: func(in *oecorev1.Instance) {
 				instanceParameters(`{"tls":{"clientAuth":"required"}}`)(in)
 				in.Status.ObservedGeneration = 1
-				in.Status.Phase = corev1alpha1.InstancePhaseProvisioned
+				in.Status.Phase = oecorev1.InstancePhaseProvisioned
 			},
 		},
 		{
 			name:    "running instance cannot stop requiring client certificates",
 			fixture: replicationFixture,
 			mutate:  instanceParameters(`{"tls":{"clientAuth":"optional"}}`),
-			old: func(in *corev1alpha1.Instance) {
+			old: func(in *oecorev1.Instance) {
 				instanceParameters(`{"tls":{"clientAuth":"required"}}`)(in)
 				in.Status.ObservedGeneration = 1
-				in.Status.Phase = corev1alpha1.InstancePhaseProvisioned
+				in.Status.Phase = oecorev1.InstancePhaseProvisioned
 			},
 			want: []string{"spec.parameters.tls.clientAuth"},
 		},
@@ -416,10 +403,10 @@ func TestValidate(t *testing.T) {
 			name:    "created instance that has never been available cannot stop requiring client certificates",
 			fixture: replicationFixture,
 			mutate:  instanceParameters(`{"tls":{"clientAuth":"optional"}}`),
-			old: func(in *corev1alpha1.Instance) {
+			old: func(in *oecorev1.Instance) {
 				instanceParameters(`{"tls":{"clientAuth":"required"}}`)(in)
 				in.Status.ObservedGeneration = 1
-				in.Status.Phase = corev1alpha1.InstancePhasePending
+				in.Status.Phase = oecorev1.InstancePhasePending
 			},
 			want: []string{"spec.parameters.tls.clientAuth"},
 		},
@@ -427,19 +414,19 @@ func TestValidate(t *testing.T) {
 			name:    "instance no provider has reconciled can stop requiring client certificates",
 			fixture: replicationFixture,
 			mutate:  instanceParameters(`{"tls":{"clientAuth":"optional"}}`),
-			old: func(in *corev1alpha1.Instance) {
+			old: func(in *oecorev1.Instance) {
 				instanceParameters(`{"tls":{"clientAuth":"required"}}`)(in)
 				in.Status.ObservedGeneration = -1
-				in.Status.Phase = corev1alpha1.InstancePhasePending
+				in.Status.Phase = oecorev1.InstancePhasePending
 			},
 		},
 		{
 			name:    "running instance can start requiring client certificates",
 			fixture: replicationFixture,
 			mutate:  instanceParameters(`{"tls":{"clientAuth":"required"}}`),
-			old: func(in *corev1alpha1.Instance) {
+			old: func(in *oecorev1.Instance) {
 				in.Status.ObservedGeneration = 1
-				in.Status.Phase = corev1alpha1.InstancePhaseProvisioned
+				in.Status.Phase = oecorev1.InstancePhaseProvisioned
 			},
 		},
 		{
@@ -451,13 +438,13 @@ func TestValidate(t *testing.T) {
 			name:    "TLS cannot be turned off on a created instance",
 			fixture: replicationFixture,
 			mutate:  instanceParameters(`{"tls":{"mode":"disabled"}}`),
-			old:     func(in *corev1alpha1.Instance) { in.Status.ObservedGeneration = 1 },
+			old:     func(in *oecorev1.Instance) { in.Status.ObservedGeneration = 1 },
 			want:    []string{"spec.parameters.tls.mode"},
 		},
 		{
 			name:    "TLS cannot be turned on on a created instance",
 			fixture: replicationFixture,
-			old: func(in *corev1alpha1.Instance) {
+			old: func(in *oecorev1.Instance) {
 				instanceParameters(`{"tls":{"mode":"disabled"}}`)(in)
 				in.Status.ObservedGeneration = 1
 			},
@@ -468,7 +455,7 @@ func TestValidate(t *testing.T) {
 			name:    "instance of an earlier release moves TLS to spec.parameters",
 			fixture: replicationFixture,
 			mutate:  instanceParameters(`{"tls":{"mode":"disabled"}}`),
-			old: func(in *corev1alpha1.Instance) {
+			old: func(in *oecorev1.Instance) {
 				engineParameters(`{"tls":{"mode":"disabled"}}`)(in)
 				in.Status.ObservedGeneration = 1
 			},
@@ -476,11 +463,11 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "a rejected instance can turn TLS on",
 			fixture: replicationFixture,
-			old: func(in *corev1alpha1.Instance) {
+			old: func(in *oecorev1.Instance) {
 				instanceParameters(`{"tls":{"mode":"disabled","certificateUser":"cn"}}`)(in)
 				in.Status.ObservedGeneration = 1
 				in.Status.Conditions = []metav1.Condition{{
-					Type: corev1alpha1.ConditionReady, Status: metav1.ConditionFalse, Reason: corev1alpha1.ReasonValidationFailed,
+					Type: oecorev1.ConditionReady, Status: metav1.ConditionFalse, Reason: oecorev1.ReasonValidationFailed,
 				}}
 			},
 		},
@@ -488,7 +475,7 @@ func TestValidate(t *testing.T) {
 			name:    "the certificate source cannot change on a created instance",
 			fixture: replicationFixture,
 			mutate:  instanceParameters(`{"tls":{"issuer":{"name":"company-ca","kind":"ClusterIssuer"}}}`),
-			old:     func(in *corev1alpha1.Instance) { in.Status.ObservedGeneration = 1 },
+			old:     func(in *oecorev1.Instance) { in.Status.ObservedGeneration = 1 },
 			want:    []string{"spec.parameters.tls"},
 			warns:   true,
 		},
@@ -496,7 +483,7 @@ func TestValidate(t *testing.T) {
 			name:    "the issuer cannot change on a created instance",
 			fixture: replicationFixture,
 			mutate:  instanceParameters(`{"tls":{"issuer":{"name":"company-ca","kind":"ClusterIssuer"}}}`),
-			old: func(in *corev1alpha1.Instance) {
+			old: func(in *oecorev1.Instance) {
 				instanceParameters(`{"tls":{"issuer":{"name":"company-ca"}}}`)(in)
 				in.Status.ObservedGeneration = 1
 			},
@@ -507,7 +494,7 @@ func TestValidate(t *testing.T) {
 			name:    "additional names can change on a created instance",
 			fixture: replicationFixture,
 			mutate:  instanceParameters(`{"tls":{"additionalNames":["cache.example.com"]}}`),
-			old:     func(in *corev1alpha1.Instance) { in.Status.ObservedGeneration = 1 },
+			old:     func(in *oecorev1.Instance) { in.Status.ObservedGeneration = 1 },
 		},
 		{
 			name:    "issuer and additional names",
@@ -519,7 +506,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "issuer on Valkey 9.1, which reloads renewed certificates",
 			fixture: replicationFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				in.Spec.Version = "9.1"
 				instanceParameters(`{"tls":{"issuer":{"name":"company-ca"}}}`)(in)
 			},
@@ -527,7 +514,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "certificate of the user on Valkey 9.0 configured to reload it",
 			fixture: replicationFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				instanceParameters(`{"tls":{"certificateSecretName":"cache-cert"}}`)(in)
 				engineParameters(`{"config":{"tls-auto-reload-interval":"60"}}`)(in)
 			},
@@ -562,7 +549,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "certificate Secret named like a Secret of the instance",
 			fixture: replicationFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				instanceParameters(`{"tls":{"certificateSecretName":"` + in.Name + `-conn"}}`)(in)
 			},
 			want:  []string{"spec.parameters.tls.certificateSecretName"},
@@ -590,16 +577,16 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "name with a dot",
 			fixture: replicationFixture,
-			mutate:  func(in *corev1alpha1.Instance) { in.Name = "cache.v2" },
+			mutate:  func(in *oecorev1.Instance) { in.Name = "cache.v2" },
 			want:    []string{"metadata.name"},
 		},
 		{
 			name:    "existing instance with a dot in its name can still be updated",
 			fixture: replicationFixture,
-			mutate:  func(in *corev1alpha1.Instance) { in.Name = "cache.v2" },
-			old: func(in *corev1alpha1.Instance) {
+			mutate:  func(in *oecorev1.Instance) { in.Name = "cache.v2" },
+			old: func(in *oecorev1.Instance) {
 				in.Name = "cache.v2"
-				in.Status.Phase = corev1alpha1.InstancePhaseProvisioned
+				in.Status.Phase = oecorev1.InstancePhaseProvisioned
 			},
 		},
 		{name: "empty engine resources", fixture: replicationFixture, mutate: engineResources(&corev1.ResourceRequirements{})},
@@ -617,11 +604,11 @@ func TestValidate(t *testing.T) {
 		// memory, like Sync.
 		{
 			name: "Ephemeral with a size", fixture: replicationFixture,
-			mutate: withStorage(&corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral, Size: resource.MustParse("10Gi")}),
+			mutate: withStorage(&oecorev1.Storage{Type: oecorev1.StorageTypeEphemeral, Size: resource.MustParse("10Gi")}),
 		},
 		{
 			name: "reconciling a stored Instance without storage warns", fixture: replicationFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				withStorage(nil)(in)
 				in.ResourceVersion = "1"
 			},
@@ -647,7 +634,7 @@ func TestValidate(t *testing.T) {
 		{
 			name: "Persistent to Ephemeral", fixture: replicationFixture,
 			mutate: withStorage(ephemeralStorage()),
-			old:    func(*corev1alpha1.Instance) {},
+			old:    func(*oecorev1.Instance) {},
 			want:   []string{"spec.components[engine].storage.type"},
 		},
 		{
@@ -658,7 +645,7 @@ func TestValidate(t *testing.T) {
 		{
 			name: "removing Persistent storage", fixture: replicationFixture,
 			mutate: withStorage(nil),
-			old:    func(*corev1alpha1.Instance) {},
+			old:    func(*oecorev1.Instance) {},
 			want:   []string{"spec.components[engine].storage.type"},
 		},
 		{
@@ -668,7 +655,7 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name: "Persistent added to an Instance stored with storage: {}", fixture: replicationFixture,
-			old:  withStorage(&corev1alpha1.Storage{Type: corev1alpha1.StorageTypePersistent}),
+			old:  withStorage(&oecorev1.Storage{Type: oecorev1.StorageTypePersistent}),
 			want: []string{"spec.components[engine].storage.type"},
 		},
 		{
@@ -679,7 +666,7 @@ func TestValidate(t *testing.T) {
 		{
 			name: "Ephemeral on an Instance stored with storage: {}", fixture: replicationFixture,
 			mutate: withStorage(ephemeralStorage()),
-			old:    withStorage(&corev1alpha1.Storage{Type: corev1alpha1.StorageTypePersistent}),
+			old:    withStorage(&oecorev1.Storage{Type: oecorev1.StorageTypePersistent}),
 		},
 		// A Persistent storage without a size fails the runtime's size
 		// check, whether it sets a storage class or not. An Instance stored
@@ -687,13 +674,13 @@ func TestValidate(t *testing.T) {
 		// the admission ratchet and SpecOutdated keep it, unchanged.
 		{
 			name: "storage class without a size", fixture: replicationFixture,
-			mutate: withStorage(&corev1alpha1.Storage{StorageClass: new("fast")}),
+			mutate: withStorage(&oecorev1.Storage{StorageClass: new("fast")}),
 			want:   []string{"spec.components[engine].storage.size"},
 		},
 		{
 			name: "reconciling a stored storage: {}", fixture: replicationFixture,
-			mutate: func(in *corev1alpha1.Instance) {
-				withStorage(&corev1alpha1.Storage{Type: corev1alpha1.StorageTypePersistent})(in)
+			mutate: func(in *oecorev1.Instance) {
+				withStorage(&oecorev1.Storage{Type: oecorev1.StorageTypePersistent})(in)
 				in.ResourceVersion = "1"
 			},
 			want: []string{"spec.components[engine].storage.size"},
@@ -740,7 +727,7 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name: "reconciling stored resources without a memory limit warns", fixture: replicationFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				engineResources(&corev1.ResourceRequirements{Requests: resourceList("memory", "1Gi")})(in)
 				in.ResourceVersion = "1"
 			},
@@ -781,7 +768,7 @@ func TestValidate(t *testing.T) {
 			if tt.mutate != nil {
 				tt.mutate(in)
 			}
-			var old *corev1alpha1.Instance
+			var old *oecorev1.Instance
 			if tt.old != nil {
 				old = validationtest.Load(t, tt.fixture)
 				tt.old(old)
@@ -804,18 +791,35 @@ func TestValidate(t *testing.T) {
 // of type, or Validate does, as a size on an Instance stored before
 // storage.type. The CRD refuses the removal of persistent storage first;
 // Validate refuses it too.
+// A custom image has no known version, so the certificate user is left to the
+// operator. No topology's supportedFields offer image, and an Instance without
+// a topology runs the default one, so admission refuses such an Instance
+// before the provider's Validate: this checks the version rule alone.
+func TestValidateCertificateUserVersionCustomImage(t *testing.T) {
+	t.Parallel()
+	in := &oecorev1.Instance{Spec: oecorev1.InstanceSpec{
+		Components: map[string]oecorev1.ComponentSpec{
+			common.ComponentEngine: {Version: "8.1.1", Image: "registry.example/valkey:custom"},
+		},
+	}}
+	assert.Empty(t, validateCertificateUserVersion(&oecorev1.ProviderSpec{}, in))
+
+	in.Spec.Components[common.ComponentEngine] = oecorev1.ComponentSpec{Version: "8.1.1"}
+	assert.Len(t, validateCertificateUserVersion(&oecorev1.ProviderSpec{}, in), 1, "Valkey 8.1.1 without a custom image")
+}
+
 func TestValidateStorageChangeNamesStorageType(t *testing.T) {
 	t.Parallel()
 	v := validationtest.New(t, New(Options{}), providerSpecPath)
 	tests := []struct {
 		name     string
-		was, now *corev1alpha1.Storage
+		was, now *oecorev1.Storage
 	}{
 		{name: "Persistent to Ephemeral", was: persistentStorage("10Gi"), now: ephemeralStorage()},
 		{name: "Ephemeral to Persistent", was: ephemeralStorage(), now: persistentStorage("10Gi")},
 		{name: "Persistent removed", was: persistentStorage("10Gi")},
 		{name: "no storage to Persistent", now: persistentStorage("10Gi")},
-		{name: "storage: {} to Persistent", was: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypePersistent}, now: persistentStorage("10Gi")},
+		{name: "storage: {} to Persistent", was: &oecorev1.Storage{Type: oecorev1.StorageTypePersistent}, now: persistentStorage("10Gi")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -863,7 +867,7 @@ func TestValidateClusterNameLength(t *testing.T) {
 			if tt.shards > 0 {
 				in.Spec.Topology.Parameters = &runtime.RawExtension{Raw: fmt.Appendf(nil, `{"numShards":%d}`, tt.shards)}
 			}
-			component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Replicas = tt.replicas })(in)
+			component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) { c.Replicas = tt.replicas })(in)
 
 			res := v.Run(in, nil)
 

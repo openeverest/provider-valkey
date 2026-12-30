@@ -28,7 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 
 	"github.com/openeverest/provider-valkey/internal/common"
 )
@@ -76,7 +76,7 @@ func TestBuildClusterSpecShards(t *testing.T) {
 			in := newTestInstance("", false)
 			in.Spec.Topology = nil
 			if tt.topology != "" {
-				in.Spec.Topology = &corev1alpha1.TopologySpec{Type: tt.topology}
+				in.Spec.Topology = &oecorev1.TopologySpec{Type: tt.topology}
 			}
 			if tt.params != "" {
 				in.Spec.Topology.Parameters = &runtime.RawExtension{Raw: []byte(tt.params)}
@@ -149,45 +149,45 @@ func TestBuildClusterSpecEnginePersistence(t *testing.T) {
 	})
 	tests := []struct {
 		name       string
-		storage    *corev1alpha1.Storage
+		storage    *oecorev1.Storage
 		parameters string
 		live       *valkeyv1alpha1.ValkeyCluster
 		want       *valkeyv1alpha1.PersistenceSpec
 	}{
-		{name: "Ephemeral", storage: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral}},
+		{name: "Ephemeral", storage: &oecorev1.Storage{Type: oecorev1.StorageTypeEphemeral}},
 		// The CRD refuses a size with Ephemeral; Sync keeps it in memory.
-		{name: "Ephemeral with a size", storage: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral, Size: resource.MustParse("20Gi")}},
+		{name: "Ephemeral with a size", storage: &oecorev1.Storage{Type: oecorev1.StorageTypeEphemeral, Size: resource.MustParse("20Gi")}},
 		{
 			name:    "Persistent with a size",
-			storage: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypePersistent, Size: resource.MustParse("20Gi"), StorageClass: &fast},
+			storage: &oecorev1.Storage{Type: oecorev1.StorageTypePersistent, Size: resource.MustParse("20Gi"), StorageClass: &fast},
 			want:    volume("20Gi", &fast),
 		},
 		// A stored Instance from before storage.type.
 		{name: "unset"},
 		// No volumes, so nothing to retain: still no persistence.
 		{name: "unset, asking to retain", parameters: retainParameters},
-		{name: "Ephemeral, asking to retain", storage: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral}, parameters: retainParameters},
-		{name: "storage class only, asking to retain", storage: &corev1alpha1.Storage{StorageClass: &fast}, parameters: retainParameters},
-		{name: "size set, asking to retain", storage: &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: &fast}, parameters: retainParameters, want: kept(volume("20Gi", &fast))},
-		{name: "empty", storage: &corev1alpha1.Storage{}},
-		{name: "Persistent without a size", storage: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypePersistent}},
-		{name: "storage class only", storage: &corev1alpha1.Storage{StorageClass: &fast}},
-		{name: "size set", storage: &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: &fast}, want: volume("20Gi", &fast)},
+		{name: "Ephemeral, asking to retain", storage: &oecorev1.Storage{Type: oecorev1.StorageTypeEphemeral}, parameters: retainParameters},
+		{name: "storage class only, asking to retain", storage: &oecorev1.Storage{StorageClass: &fast}, parameters: retainParameters},
+		{name: "size set, asking to retain", storage: &oecorev1.Storage{Size: resource.MustParse("20Gi"), StorageClass: &fast}, parameters: retainParameters, want: kept(volume("20Gi", &fast))},
+		{name: "empty", storage: &oecorev1.Storage{}},
+		{name: "Persistent without a size", storage: &oecorev1.Storage{Type: oecorev1.StorageTypePersistent}},
+		{name: "storage class only", storage: &oecorev1.Storage{StorageClass: &fast}},
+		{name: "size set", storage: &oecorev1.Storage{Size: resource.MustParse("20Gi"), StorageClass: &fast}, want: volume("20Gi", &fast)},
 		{name: "unset on a cluster without a volume", live: ephemeral},
-		{name: "Ephemeral on a cluster without a volume", storage: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral}, live: ephemeral},
+		{name: "Ephemeral on a cluster without a volume", storage: &oecorev1.Storage{Type: oecorev1.StorageTypeEphemeral}, live: ephemeral},
 		// ValidateReferences rejects it; the operator would too.
 		{
 			name:    "size set on a cluster without a volume",
-			storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")},
+			storage: &oecorev1.Storage{Size: resource.MustParse("10Gi")},
 			live:    ephemeral,
 			want:    volume("10Gi", nil),
 		},
 		// Clusters of earlier releases kept their volumes on deletion.
-		{name: "size set on a cluster that retains its volumes", storage: &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: &fast}, live: retained, want: volume("20Gi", &fast)},
+		{name: "size set on a cluster that retains its volumes", storage: &oecorev1.Storage{Size: resource.MustParse("20Gi"), StorageClass: &fast}, live: retained, want: volume("20Gi", &fast)},
 		// ValidateReferences rejects removing the size; the cluster keeps its
 		// volumes rather than fail every Sync.
 		{name: "unset on a cluster with a volume", live: retained, want: volume("20Gi", &fast)},
-		{name: "Ephemeral on a cluster with a volume", storage: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral}, live: retained, want: volume("20Gi", &fast)},
+		{name: "Ephemeral on a cluster with a volume", storage: &oecorev1.Storage{Type: oecorev1.StorageTypeEphemeral}, live: retained, want: volume("20Gi", &fast)},
 		{name: "unset on a cluster with a volume, asking to retain", live: retained, parameters: retainParameters, want: kept(volume("20Gi", &fast))},
 	}
 	for _, tt := range tests {
@@ -264,7 +264,7 @@ func TestBuildClusterSpecMaxMemory(t *testing.T) {
 		},
 		{name: "empty resources", resources: &corev1.ResourceRequirements{}},
 		{
-			name: "requests only",
+			name:      "requests only",
 			resources: &corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("1Gi")}},
 		},
 		{

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -31,7 +31,7 @@ const (
 
 // storageReclaimPolicy returns the engine's storageReclaimPolicy parameter,
 // Delete when unset. A value it cannot read keeps the data.
-func storageReclaimPolicy(in *corev1alpha1.Instance) valkeyv1alpha1.PersistenceReclaimPolicy {
+func storageReclaimPolicy(in *oecorev1.Instance) valkeyv1alpha1.PersistenceReclaimPolicy {
 	var cfg components.ValkeyEngineConfig
 	if params := in.Spec.Components[common.ComponentEngine].Parameters; params != nil {
 		if err := json.Unmarshal(params.Raw, &cfg); err != nil {

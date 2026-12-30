@@ -1,6 +1,6 @@
 # Requiring client certificates without transport encryption cannot work: the
 # provider must reject the Instance before creating anything.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-valkey-mtls-invalid

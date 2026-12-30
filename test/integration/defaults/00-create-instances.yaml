@@ -6,7 +6,7 @@
 # generated spec carries only with openeverest/provider-sdk#95. The fourth
 # has no storage: an Instance stored before storage.type, which the webhook
 # refuses at create (this suite runs without it), keeps running in memory.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-valkey-defaults-replication
@@ -21,7 +21,7 @@ spec:
       storage:
         type: Ephemeral
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-valkey-defaults-cluster
@@ -36,7 +36,7 @@ spec:
       storage:
         type: Ephemeral
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-valkey-defaults-no-topology
@@ -49,7 +49,7 @@ spec:
       storage:
         size: 1Gi
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-valkey-defaults-no-storage

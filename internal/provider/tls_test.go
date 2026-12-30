@@ -24,8 +24,8 @@ import (
 
 	cmapi "github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1"
 	cmmeta "github.com/cert-manager/cert-manager/pkg/apis/meta/v1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -516,7 +516,7 @@ func TestSyncIssuerCertificates(t *testing.T) {
 			// waits for it, as nothing else triggers it.
 			newNames := []string{"cache.example.com", "*.cache.example.com"}
 			in.Spec.Parameters.Raw = []byte(`{"tls":{"issuer":{"name":"company-ca","kind":"ClusterIssuer"},"additionalNames":["cache.example.com","*.cache.example.com"]}}`)
-			in.Spec.Maintenance = &corev1alpha1.MaintenanceSpec{Approved: "tls-names-" + namesHash(newNames)}
+			in.Spec.Maintenance = &oecorev1.MaintenanceSpec{Approved: "tls-names-" + namesHash(newNames)}
 			c = controller.NewContext(context.Background(), cl, in, common.ProviderName)
 			if err := p.Sync(c); !controller.IsWaitError(err) {
 				t.Fatalf("Sync before the certificate is reissued = %v, want a wait", err)
@@ -606,7 +606,7 @@ func TestSyncManagedAdditionalNames(t *testing.T) {
 			t.Fatalf("pods restarted without approval: annotation %q, was %q", got, podHash)
 		}
 
-		in.Spec.Maintenance = &corev1alpha1.MaintenanceSpec{Approved: token}
+		in.Spec.Maintenance = &oecorev1.MaintenanceSpec{Approved: token}
 		c = controller.NewContext(context.Background(), cl, in, common.ProviderName)
 		if err := New(Options{}).Sync(c); err != nil {
 			t.Fatalf("Sync: %v", err)

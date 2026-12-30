@@ -20,9 +20,9 @@ import (
 	"strconv"
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/contract"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	"github.com/openeverest/openeverest/api/v2/contract"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
@@ -251,7 +251,7 @@ func TestObserve(t *testing.T) {
 			},
 			message:    "Updating ValkeyNodes",
 			available:  controller.Available,
-			operations: []controller.Operation{{Type: corev1alpha1.ConditionUpgrading, Reason: reasonRollingOutImage, Message: "Rolling out image valkey/valkey:9.1.2 (1 of 3 nodes updated)"}},
+			operations: []controller.Operation{{Type: oecorev1.ConditionUpgrading, Reason: reasonRollingOutImage, Message: "Rolling out image valkey/valkey:9.1.2 (1 of 3 nodes updated)"}},
 		},
 		{
 			name: "operator ready, a node it updated is not caught up in the cache",
@@ -288,7 +288,7 @@ func TestObserve(t *testing.T) {
 			},
 			message:    "Waiting for the volumes of the Valkey nodes to grow to 20Gi (1 of 2 not resized yet)",
 			available:  controller.Available,
-			operations: []controller.Operation{{Type: corev1alpha1.ConditionStorageResizing, Reason: corev1alpha1.ReasonStorageExpansionTriggered, Message: "Resizing the volumes of the Valkey nodes to 20Gi (1 of 2 not resized yet)"}},
+			operations: []controller.Operation{{Type: oecorev1.ConditionStorageResizing, Reason: oecorev1.ReasonStorageExpansionTriggered, Message: "Resizing the volumes of the Valkey nodes to 20Gi (1 of 2 not resized yet)"}},
 		},
 		{
 			name: "a volume cannot grow",
@@ -302,8 +302,8 @@ func TestObserve(t *testing.T) {
 			},
 			message:    "Waiting for the volumes of the Valkey nodes to grow to 20Gi (1 of 1 not resized yet)",
 			available:  controller.Available,
-			problems:   []controller.Problem{{Reason: corev1alpha1.ReasonStorageResizeFailed, Message: "storageclass does not support volume expansion"}},
-			operations: []controller.Operation{{Type: corev1alpha1.ConditionStorageResizing, Reason: corev1alpha1.ReasonStorageExpansionTriggered, Message: "Resizing the volumes of the Valkey nodes to 20Gi (1 of 1 not resized yet)"}},
+			problems:   []controller.Problem{{Reason: oecorev1.ReasonStorageResizeFailed, Message: "storageclass does not support volume expansion"}},
+			operations: []controller.Operation{{Type: oecorev1.ConditionStorageResizing, Reason: oecorev1.ReasonStorageExpansionTriggered, Message: "Resizing the volumes of the Valkey nodes to 20Gi (1 of 1 not resized yet)"}},
 		},
 		{
 			name: "a step of the operator's pass fails",

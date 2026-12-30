@@ -21,8 +21,8 @@ import (
 	"strconv"
 	"strings"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -218,10 +218,10 @@ func observe(vc *valkeyv1alpha1.ValkeyCluster, nodes []valkeyv1alpha1.ValkeyNode
 	// that still has another image means an engine version change is rolling
 	// out.
 	if message, rolling := imageRollout(vc, nodes); rolling {
-		status = status.WithOperation(corev1alpha1.ConditionUpgrading, reasonRollingOutImage, message)
+		status = status.WithOperation(oecorev1.ConditionUpgrading, reasonRollingOutImage, message)
 	}
 	if progress, resizing := volumeResize(vc, nodes); resizing {
-		status = status.WithOperation(corev1alpha1.ConditionStorageResizing, corev1alpha1.ReasonStorageExpansionTriggered,
+		status = status.WithOperation(oecorev1.ConditionStorageResizing, oecorev1.ReasonStorageExpansionTriggered,
 			"Resizing the volumes of the Valkey nodes "+progress)
 	}
 	return status
@@ -318,7 +318,7 @@ func problems(vc *valkeyv1alpha1.ValkeyCluster, nodes []valkeyv1alpha1.ValkeyNod
 	for i := range nodes {
 		size := meta.FindStatusCondition(nodes[i].Status.Conditions, valkeyv1alpha1.ValkeyNodeConditionPersistentVolumeClaimSizeReady)
 		if size != nil && size.Status == metav1.ConditionFalse && size.Reason == valkeyv1alpha1.ValkeyNodeReasonPersistentVolumeClaimResizeInfeasible {
-			add(corev1alpha1.ReasonStorageResizeFailed, size.Message)
+			add(oecorev1.ReasonStorageResizeFailed, size.Message)
 		}
 	}
 	return found

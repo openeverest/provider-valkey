@@ -14,7 +14,7 @@ topology, from the presets in values.
 {{- end }}
 {{- $_ := set $spec "defaultPreset" $preset }}
 {{- end }}
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Provider
 metadata:
   name: {{ .Values.provider.name }}

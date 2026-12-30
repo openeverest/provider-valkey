@@ -31,8 +31,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
 
 	"github.com/openeverest/provider-valkey/definition"
@@ -75,7 +75,7 @@ const (
 // validateTLS checks the TLS parameters of in on their own. It warns that
 // Valkey versions without tlsAutoReloadConfig keep serving a certificate
 // cert-manager or the user renews until they restart.
-func validateTLS(spec *corev1alpha1.ProviderSpec, in *corev1alpha1.Instance) (field.ErrorList, []string) {
+func validateTLS(spec *oecorev1.ProviderSpec, in *oecorev1.Instance) (field.ErrorList, []string) {
 	cfg, err := instanceTLS(in)
 	if err != nil {
 		return field.ErrorList{field.Invalid(field.NewPath("spec", "parameters"), field.OmitValueType{}, err.Error())}, nil
@@ -198,7 +198,7 @@ func certificateSource(cfg definition.TLSParameters) string {
 // validateTLSReferences are an Instance the runtime rejects, which may never
 // have had a cluster, and one of a release that kept TLS in the engine
 // parameters, where this release does not read them.
-func validateTLSTransition(in, old *corev1alpha1.Instance) field.ErrorList {
+func validateTLSTransition(in, old *oecorev1.Instance) field.ErrorList {
 	if old == nil || old.Status.ObservedGeneration < 1 || rejected(old) || hasEngineTLSParameters(old) {
 		return nil
 	}
@@ -227,14 +227,14 @@ func validateTLSTransition(in, old *corev1alpha1.Instance) field.ErrorList {
 }
 
 // rejected reports whether the runtime rejects in as invalid.
-func rejected(in *corev1alpha1.Instance) bool {
-	ready := apimeta.FindStatusCondition(in.Status.Conditions, corev1alpha1.ConditionReady)
-	return ready != nil && ready.Status == metav1.ConditionFalse && ready.Reason == corev1alpha1.ReasonValidationFailed
+func rejected(in *oecorev1.Instance) bool {
+	ready := apimeta.FindStatusCondition(in.Status.Conditions, oecorev1.ConditionReady)
+	return ready != nil && ready.Status == metav1.ConditionFalse && ready.Reason == oecorev1.ReasonValidationFailed
 }
 
 // hasEngineTLSParameters reports whether in carries TLS in the engine
 // parameters, where releases before spec.parameters.tls kept it.
-func hasEngineTLSParameters(in *corev1alpha1.Instance) bool {
+func hasEngineTLSParameters(in *oecorev1.Instance) bool {
 	params := in.Spec.Components[common.ComponentEngine].Parameters
 	if params == nil || len(params.Raw) == 0 {
 		return false
@@ -461,7 +461,7 @@ func extKeyUsageName(usage x509.ExtKeyUsage) string {
 
 // validateCertificateUserVersion rejects certificate-to-user mapping on Valkey
 // versions without it. A custom image has no known version and is accepted.
-func validateCertificateUserVersion(spec *corev1alpha1.ProviderSpec, in *corev1alpha1.Instance) field.ErrorList {
+func validateCertificateUserVersion(spec *oecorev1.ProviderSpec, in *oecorev1.Instance) field.ErrorList {
 	version, known := engineVersion(spec, in)
 	if !known {
 		return nil
@@ -491,14 +491,14 @@ func reloadsCertificates(version string) bool {
 }
 
 // engineConfigSets reports whether the engine's spec.config sets key.
-func engineConfigSets(in *corev1alpha1.Instance, key string) bool {
+func engineConfigSets(in *oecorev1.Instance, key string) bool {
 	_, ok := engineConfig(in)[key]
 	return ok
 }
 
 // engineVersion returns the Valkey version the instance runs, resolved the way
 // the runtime does before Sync. known is false for a custom image.
-func engineVersion(spec *corev1alpha1.ProviderSpec, in *corev1alpha1.Instance) (version string, known bool) {
+func engineVersion(spec *oecorev1.ProviderSpec, in *oecorev1.Instance) (version string, known bool) {
 	engine := in.Spec.Components[common.ComponentEngine]
 	if engine.Image != "" {
 		return "", false

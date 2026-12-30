@@ -15,8 +15,8 @@ spec:
           version: 9.1.2
         - image: valkey/valkey:9.0.6
           version: 9.0.6
-        - deprecated: true
-          image: valkey/valkey:9.0.0
+        - image: valkey/valkey:9.0.0
+          stage: Deprecated
           version: 9.0.0
         - image: valkey/valkey:8.1.1
           version: 8.1.1
@@ -85,6 +85,7 @@ spec:
               type: object
           type: object
       type: exporter
+  defaultTopology: replication
   defaultVersion: "9.0"
   monitoring:
     componentTypes:

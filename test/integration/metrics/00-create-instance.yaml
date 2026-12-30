@@ -1,6 +1,6 @@
 # A replication Instance with the monitoring component. Its scrape parameters
 # are deprecated and ignored, but still accepted: earlier UIs wrote them.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-valkey-metrics
