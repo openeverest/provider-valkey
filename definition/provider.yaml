@@ -15,7 +15,7 @@ vendor: OpenEverest
 icon: icon.png
 
 # The topology an Instance without spec.topology.type runs as, and the one
-# everestctl and the UI pre-select. The provider's own fallback is the same:
+# the openeverest CLI and the UI pre-select. The provider's own fallback is the same:
 # every topology but cluster runs as a single shard.
 defaultTopology: replication
 
