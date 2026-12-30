@@ -7,6 +7,13 @@
 
 name: valkey
 
+# How OpenEverest shows the provider, published on the Provider CR. icon is a
+# square PNG or WebP of at most 16 KiB, relative to this directory.
+displayName: Valkey
+description: Valkey clusters powered by the Valkey Kubernetes Operator. Supports replication and sharded cluster topologies.
+vendor: OpenEverest
+icon: icon.png
+
 # The topology an Instance without spec.topology.type runs as, and the one
 # everestctl and the UI pre-select. The provider's own fallback is the same:
 # every topology but cluster runs as a single shard.
