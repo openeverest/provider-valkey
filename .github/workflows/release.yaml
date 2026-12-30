@@ -103,7 +103,7 @@ jobs:
           \`\`\`bash
           helm install provider-valkey \\
             oci://${REGISTRY}/${{ github.repository_owner }}/charts/provider-valkey \\
-            --version ${VERSION} -n everest-system
+            --version ${VERSION} -n openeverest-system
           \`\`\`
           EOF
 

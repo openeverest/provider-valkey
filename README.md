@@ -40,6 +40,7 @@ lifecycle work is delegated to the operator.
 
 | provider-valkey | OpenEverest | valkey-operator | Kubernetes |
 |---|---|---|---|
+| `0.4.x` | `2.0.0-rc.1` | `0.10.0` | `1.35+` |
 | `0.3.x` | `2.0.0-alpha.2` | `0.10.0` | `1.35+` |
 | `0.2.x` | `2.0.0-alpha.1` | `0.9.0` | `1.31` – `1.33` |
 | `0.1.x` | `>= 2.0.0` | `0.6.0` | `1.30` – `1.33` |
@@ -87,7 +88,7 @@ The provider chart is published as an OCI artifact:
 helm install provider-valkey \
   oci://ghcr.io/openeverest/charts/provider-valkey \
   --version <chart-version> \
-  --namespace everest-system
+  --namespace openeverest-system
 ```
 
 - The `valkey-operator` is bundled as a chart dependency and is installed automatically
@@ -124,7 +125,7 @@ Upgrade and uninstall:
 
 ```bash
 helm upgrade provider-valkey oci://ghcr.io/openeverest/charts/provider-valkey
-helm uninstall provider-valkey --namespace everest-system
+helm uninstall provider-valkey --namespace openeverest-system
 ```
 
 > Browse available versions on the
@@ -285,11 +286,11 @@ A field the `Instance` leaves out gets a shape, never a capacity:
 | `components.engine.schedulingPolicy` | the members of each shard prefer separate nodes (a preferred pod anti-affinity on `kubernetes.io/hostname`), so a minimal instance also runs on a single-node cluster |
 | `components.monitoring.resources` | the provider's constant limits of 100m CPU and 128Mi |
 
-The UI's create form and `everestctl` start from the default preset of the topology (see
+The UI's create form and the `openeverest` CLI start from the default preset of the topology (see
 [Presets](#presets)), and write its sizing into the `Instance`.
 
 An `Instance` without `spec.topology` runs as `replication`, the Provider's
-`defaultTopology`, which `everestctl` and the UI also pre-select.
+`defaultTopology`, which the `openeverest` CLI and the UI also pre-select.
 
 **Persistence is chosen at create, with `storage.type`.** `Persistent`, the default, keeps
 each node's data on a volume of `storage.size`, which it requires; the size can grow later.
@@ -475,7 +476,7 @@ bundle (`9.0`):
 | `valkey-prod-cluster` | `cluster` | 3 shards × (primary + 1 replica), 2 CPU / 4Gi, 25Gi disk |
 
 A preset with `default: true` is the default preset of its topology, the one the UI's create
-form and `everestctl` start from; the chart marks one per topology and names it in the
+form and the `openeverest` CLI start from; the chart marks one per topology and names it in the
 Provider's `spec.topologies.<name>.defaultPreset`. Moving `default: true` to another preset of
 the topology moves the default. The chart fails to render when a default preset names no
 topology, or a topology the provider does not have, or when two are the default for one
@@ -774,7 +775,7 @@ See [Cutting a Release](https://github.com/openeverest/provider-sdk/blob/main/PR
 ## Troubleshooting
 
 ```bash
-kubectl logs -n everest-system deploy/provider-valkey -f
+kubectl logs -n openeverest-system deploy/provider-valkey -f
 ```
 
 | Symptom | Where to look |

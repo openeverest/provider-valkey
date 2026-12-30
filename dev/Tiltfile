@@ -53,7 +53,7 @@ openeverest_version = os.getenv('OPENEVEREST_VERSION', '2.0.0-rc.1')
 
 # Helm repository that hosts the OpenEverest core chart.
 openeverest_helm_repo = os.getenv(
-    'OPENEVEREST_HELM_REPO', 'https://openeverest.github.io/helm-charts/')
+    'OPENEVEREST_HELM_REPO', 'https://openeverest.io/openeverest')
 
 # Local OpenEverest core chart to install instead of the released one, e.g.
 # the charts/openeverest directory of an openeverest/openeverest checkout; a
@@ -67,7 +67,7 @@ openeverest_chart_dir = os.getenv('OPENEVEREST_CHART_DIR', '')
 openeverest_image = os.getenv('OPENEVEREST_IMAGE', '')
 
 # Namespaces.
-everest_namespace = os.getenv('EVEREST_NAMESPACE', 'everest-system')
+openeverest_namespace = os.getenv('OPENEVEREST_NAMESPACE', 'openeverest-system')
 provider_namespace = os.getenv('PROVIDER_NAMESPACE', 'default')
 
 # Whether to deploy SeaweedFS + a BackupStorage CR for testing backups/restores.
@@ -134,12 +134,6 @@ if install_openeverest:
     core_flags = [
         '--create-namespace',
         '--set', 'server.initialAdminPassword={0}'.format(ui_admin_password),
-        '--set', 'telemetry=false',
-        '--set', 'upgrade.preflightChecks=false',
-        # Keep the dev install lean: skip the monitoring stack.
-        '--set', 'kube-state-metrics.enabled=false',
-        '--set', 'monitoring.enabled=false',
-        '--set', 'createMonitoringResources=false',
     ]
     if openeverest_version and not openeverest_chart_dir:
         core_flags = core_flags + ['--version', openeverest_version]
@@ -154,8 +148,8 @@ if install_openeverest:
     helm_resource(
         'openeverest',
         core_chart,
-        release_name='everest',
-        namespace=everest_namespace,
+        release_name='openeverest',
+        namespace=openeverest_namespace,
         flags=core_flags,
         port_forwards=[port_forward(8080, 8080, 'Everest UI/API')],
         resource_deps=core_deps,
