@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -97,8 +98,9 @@ func assertQuantity(t *testing.T, want resource.Quantity, form map[string]string
 // gets is the same in the Go fallbacks, the defaults: blocks and the default
 // preset of each topology, and the create form pre-fills the default preset,
 // capacity included. Capacity has no default: the defaults: blocks carry the
-// shape only, and the form does not pre-fill a disk, since persistence is
-// opt-in. The exporter's form pre-fill is its documented constant.
+// shape only. The default presets keep the data in memory, with
+// storage.type Ephemeral, so the form pre-selects Ephemeral and no disk.
+// The exporter's form pre-fill is its documented constant.
 func TestShapeDefaultsMatchTopologiesAndPresets(t *testing.T) {
 	presets := defaultPresets(t)
 	topologies := []string{common.TopologyCluster, common.TopologyReplication}
@@ -132,11 +134,12 @@ func TestShapeDefaultsMatchTopologiesAndPresets(t *testing.T) {
 			assert.Equal(t, corev1alpha1.ComponentSpec{Replicas: new(defaultReplicasPerShard)}, *engine, "engine defaults carry the shape only")
 			assert.Nil(t, def.Config.Components[common.ComponentMonitoring].Defaults, "monitoring has no defaults")
 
-			// The default preset has the same shape, and no storage.
+			// The default preset has the same shape, in memory only.
 			preset := presets[name].Spec.Components[common.ComponentEngine]
 			require.NotNil(t, preset.Replicas)
 			assert.Equal(t, defaultReplicasPerShard, *preset.Replicas)
-			assert.Nil(t, preset.Storage, "persistence is opt-in, so the default preset has none")
+			assert.Equal(t, &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral}, preset.Storage,
+				"the default preset keeps the data in memory, which absent storage no longer means")
 			require.NotNil(t, preset.Resources, "the default preset sizes the engine")
 			if name == common.TopologyCluster {
 				assert.Equal(t, int32(defaultClusterShards), resolveShards(presets[name]))
@@ -151,7 +154,9 @@ func TestShapeDefaultsMatchTopologiesAndPresets(t *testing.T) {
 			assert.Equal(t, strconv.Itoa(int(*preset.Replicas)), form["spec.components.engine.replicas"])
 			assertQuantity(t, preset.Resources.Limits[corev1.ResourceCPU], form, "spec.components.engine.resources.limits.cpu")
 			assertQuantity(t, preset.Resources.Limits[corev1.ResourceMemory], form, "spec.components.engine.resources.limits.memory")
-			assert.NotContains(t, form, "spec.components.engine.storage.size", "persistence is opt-in, so the form pre-fills no disk")
+			assert.Equal(t, string(preset.Storage.Type), form["spec.components.engine.storage.type"],
+				"the form pre-selects the default preset's storage type")
+			assert.NotContains(t, form, "spec.components.engine.storage.size", "in memory, so the form pre-fills no disk")
 			assert.Equal(t, string(storageReclaimPolicy(&corev1alpha1.Instance{})), form["spec.components.engine.parameters.storageReclaimPolicy"],
 				"the form pre-fills what an unset storageReclaimPolicy means")
 			assertQuantity(t, exporterResources.Limits[corev1.ResourceCPU], form, "spec.components.monitoring.resources.limits.cpu")
@@ -174,4 +179,38 @@ func TestShapeDefaultsMatchTopologiesAndPresets(t *testing.T) {
 		require.NotNil(t, numShards.Default)
 		assert.JSONEq(t, strconv.Itoa(defaultClusterShards), string(numShards.Default.Raw))
 	})
+}
+
+// The topology the Provider declares as the default is the one the provider
+// runs for an Instance that names none: core does not write it into the
+// Instance (openeverest/openeverest#3996).
+func TestDefaultTopologyIsTheGoFallback(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile(filepath.Join(topologiesDir, "..", "provider.yaml"))
+	require.NoError(t, err)
+	var def struct {
+		DefaultTopology string `json:"defaultTopology"`
+	}
+	require.NoError(t, yaml.Unmarshal(data, &def))
+	require.Equal(t, common.TopologyReplication, def.DefaultTopology)
+
+	spec := generatedProviderSpec(t)
+	assert.Contains(t, spec.Topologies, def.DefaultTopology)
+	// provider-sdk writes it into the Provider from openeverest/provider-sdk#95.
+	if spec.DefaultTopology != "" {
+		assert.Equal(t, def.DefaultTopology, spec.DefaultTopology)
+	}
+
+	clusterSpec := func(topology *corev1alpha1.TopologySpec) any {
+		in := newTestInstance(`{"tls":{"mode":"disabled"}}`, true)
+		in.Spec.Topology = topology
+		c, _ := newTestContext(t, in, interceptor.Funcs{})
+		got, err := buildClusterSpec(c)
+		require.NoError(t, err)
+		return got
+	}
+	assert.Equal(t, clusterSpec(&corev1alpha1.TopologySpec{Type: def.DefaultTopology}), clusterSpec(nil),
+		"an Instance without a topology runs as the default topology")
+	assert.Equal(t, clusterSpec(&corev1alpha1.TopologySpec{Type: def.DefaultTopology}), clusterSpec(&corev1alpha1.TopologySpec{}),
+		"an Instance with an empty topology type runs as the default topology")
 }

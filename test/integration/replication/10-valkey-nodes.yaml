@@ -31,3 +31,31 @@ spec:
   configRevision: "000000000000"
   persistence:
     size: 10Gi
+---
+# The volumes the operator creates for the ValkeyNodes. Nothing consumes
+# them, so they stay unbound and count with the size they request.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: valkey-test-valkey-replication-0-0-data
+  labels:
+    valkey.io/cluster: test-valkey-replication
+    app.kubernetes.io/instance: test-valkey-replication-0-0
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: valkey-test-valkey-replication-0-1-data
+  labels:
+    valkey.io/cluster: test-valkey-replication
+    app.kubernetes.io/instance: test-valkey-replication-0-1
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi

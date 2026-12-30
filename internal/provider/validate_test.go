@@ -89,39 +89,58 @@ func withExporterResources(resources *corev1.ResourceRequirements) func(*corev1a
 	}
 }
 
+// withStorage sets the engine's storage; nil removes it.
+func withStorage(storage *corev1alpha1.Storage) func(*corev1alpha1.Instance) {
+	return component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = storage })
+}
+
+// ephemeralStorage keeps the data in memory only.
+func ephemeralStorage() *corev1alpha1.Storage {
+	return &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral}
+}
+
+// persistentStorage keeps the data on volumes of size.
+func persistentStorage(size string) *corev1alpha1.Storage {
+	return &corev1alpha1.Storage{Type: corev1alpha1.StorageTypePersistent, Size: resource.MustParse(size)}
+}
+
 // resourceList returns a list of one quantity.
 func resourceList(name corev1.ResourceName, quantity string) corev1.ResourceList {
 	return corev1.ResourceList{name: resource.MustParse(quantity)}
 }
 
-// Persistence stays as the instance was created: valkey-operator can
-// neither add a volume to an existing cluster nor remove one.
+// Persistence stays as the instance was created, read from the live
+// cluster: valkey-operator can neither add a volume to an existing cluster
+// nor remove one. Ephemeral, no storage and a Persistent storage without a
+// size are in memory.
 func TestValidateStorageReferences(t *testing.T) {
 	ephemeral := healthyCluster(1, func(vc *valkeyv1alpha1.ValkeyCluster) { vc.Spec.Persistence = nil })
+	inMemory := &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral}
+	sized := &corev1alpha1.Storage{Type: corev1alpha1.StorageTypePersistent, Size: resource.MustParse("10Gi")}
+	const typePath = "spec.components[engine].storage.type"
 	tests := []struct {
 		name    string
 		storage *corev1alpha1.Storage
 		live    *valkeyv1alpha1.ValkeyCluster
 		want    []string
 	}{
-		{name: "size on a new instance", storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")}},
-		{name: "no size on a new instance"},
+		{name: "Persistent on a new instance", storage: sized},
+		{name: "Ephemeral on a new instance", storage: inMemory},
+		{name: "no storage on a new instance"},
 		{name: "size on a cluster with a volume", storage: &corev1alpha1.Storage{Size: resource.MustParse("20Gi")}, live: healthyCluster(1)},
-		{name: "no size on a cluster without a volume", live: ephemeral},
+		{name: "Ephemeral on a cluster without a volume", storage: inMemory, live: ephemeral},
+		{name: "no storage on a cluster without a volume", live: ephemeral},
 		{name: "empty storage on a cluster without a volume", storage: &corev1alpha1.Storage{}, live: ephemeral},
+		{name: "Persistent on a cluster without a volume", storage: sized, live: ephemeral, want: []string{typePath}},
+		{name: "Ephemeral on a cluster with a volume", storage: inMemory, live: healthyCluster(1), want: []string{typePath}},
 		{
-			name:    "size on a cluster without a volume",
-			storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")},
-			live:    ephemeral,
-			want:    []string{"spec.components[engine].storage.size"},
-		},
-		{name: "no size on a cluster with a volume", live: healthyCluster(1), want: []string{"spec.components[engine].storage.size"}},
-		{
-			name:    "empty storage on a cluster with a volume",
-			storage: &corev1alpha1.Storage{},
+			name:    "Ephemeral with a size on a cluster with a volume",
+			storage: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral, Size: resource.MustParse("10Gi")},
 			live:    healthyCluster(1),
-			want:    []string{"spec.components[engine].storage.size"},
+			want:    []string{typePath},
 		},
+		{name: "no storage on a cluster with a volume", live: healthyCluster(1), want: []string{typePath}},
+		{name: "empty storage on a cluster with a volume", storage: &corev1alpha1.Storage{}, live: healthyCluster(1), want: []string{typePath}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -140,6 +159,7 @@ func TestValidateStorageReferences(t *testing.T) {
 			var got []string
 			for _, e := range errs {
 				got = append(got, e.Field)
+				assert.Contains(t, e.Detail, "keep storage.type", "the message says which storage.type to keep")
 			}
 			assert.Equal(t, tt.want, got, "errors: %v", errs)
 		})
@@ -198,10 +218,10 @@ func TestValidate(t *testing.T) {
 			mutate: engineParameters(`{"storageReclaimPolicy":"Delete"}`),
 		},
 		{
-			name: "Retain without storage warns", fixture: replicationFixture,
+			name: "Retain with Ephemeral warns", fixture: replicationFixture,
 			mutate: func(in *corev1alpha1.Instance) {
 				engineParameters(`{"storageReclaimPolicy":"Retain"}`)(in)
-				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil })(in)
+				withStorage(ephemeralStorage())(in)
 			},
 			warns: true,
 		},
@@ -210,11 +230,20 @@ func TestValidate(t *testing.T) {
 			mutate: engineParameters(`{"storageReclaimPolicy":"Retain"}`),
 		},
 		{
-			name: "Delete without storage", fixture: replicationFixture,
+			name: "Delete with Ephemeral", fixture: replicationFixture,
 			mutate: func(in *corev1alpha1.Instance) {
 				engineParameters(`{"storageReclaimPolicy":"Delete"}`)(in)
-				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil })(in)
+				withStorage(ephemeralStorage())(in)
 			},
+		},
+		{
+			name: "reconciling a stored Instance without storage, asking to retain, warns", fixture: replicationFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				engineParameters(`{"storageReclaimPolicy":"Retain"}`)(in)
+				withStorage(nil)(in)
+				in.ResourceVersion = "1"
+			},
+			warns: true,
 		},
 		{
 			name: "unknown storage reclaim policy", fixture: replicationFixture,
@@ -574,26 +603,100 @@ func TestValidate(t *testing.T) {
 			},
 		},
 		{name: "empty engine resources", fixture: replicationFixture, mutate: engineResources(&corev1.ResourceRequirements{})},
+		// storage.type (spec 015 D-10): absent storage no longer means in
+		// memory, storage.type Ephemeral does.
+		{name: "Ephemeral", fixture: replicationFixture, mutate: withStorage(ephemeralStorage())},
+		{name: "Ephemeral cluster", fixture: clusterFixture, mutate: withStorage(ephemeralStorage())},
+		{name: "Persistent", fixture: replicationFixture, mutate: withStorage(persistentStorage("10Gi"))},
 		{
-			name: "no storage runs in memory", fixture: replicationFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil }),
+			name: "create without storage", fixture: replicationFixture,
+			mutate: withStorage(nil),
+			want:   []string{"spec.components[engine].storage"},
+		},
+		// The CRD refuses a size with Ephemeral. Validate reads it as in
+		// memory, like Sync.
+		{
+			name: "Ephemeral with a size", fixture: replicationFixture,
+			mutate: withStorage(&corev1alpha1.Storage{Type: corev1alpha1.StorageTypeEphemeral, Size: resource.MustParse("10Gi")}),
 		},
 		{
-			name: "storage class without a size", fixture: replicationFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
-				c.Storage = &corev1alpha1.Storage{StorageClass: new("fast")}
-			}),
-			want: []string{"spec.components[engine].storage.size"},
-		},
-		{
-			name: "reconciling a stored storage class without a size warns", fixture: replicationFixture,
+			name: "reconciling a stored Instance without storage warns", fixture: replicationFixture,
 			mutate: func(in *corev1alpha1.Instance) {
-				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
-					c.Storage = &corev1alpha1.Storage{StorageClass: new("fast")}
-				})(in)
+				withStorage(nil)(in)
 				in.ResourceVersion = "1"
 			},
 			warns: true,
+		},
+		{
+			name: "updating an Instance stored without storage warns", fixture: replicationFixture,
+			mutate: withStorage(nil),
+			old:    withStorage(nil),
+			warns:  true,
+		},
+		{
+			name: "removing Ephemeral storage", fixture: replicationFixture,
+			mutate: withStorage(nil),
+			old:    withStorage(ephemeralStorage()),
+			want:   []string{"spec.components[engine].storage"},
+		},
+		{name: "growing Persistent storage", fixture: replicationFixture, mutate: withStorage(persistentStorage("20Gi"))},
+		// A change between persistence and in memory, in both directions.
+		// provider-runtime refuses a change of storage.type, and the CRD
+		// the removal of storage; Validate refuses the rest, a size on an
+		// Instance stored in memory, with the same field.
+		{
+			name: "Persistent to Ephemeral", fixture: replicationFixture,
+			mutate: withStorage(ephemeralStorage()),
+			old:    func(*corev1alpha1.Instance) {},
+			want:   []string{"spec.components[engine].storage.type"},
+		},
+		{
+			name: "Ephemeral to Persistent", fixture: replicationFixture,
+			old:  withStorage(ephemeralStorage()),
+			want: []string{"spec.components[engine].storage.type"},
+		},
+		{
+			name: "removing Persistent storage", fixture: replicationFixture,
+			mutate: withStorage(nil),
+			old:    func(*corev1alpha1.Instance) {},
+			want:   []string{"spec.components[engine].storage.type"},
+		},
+		{
+			name: "Persistent added to an Instance stored without storage", fixture: replicationFixture,
+			old:  withStorage(nil),
+			want: []string{"spec.components[engine].storage.type"},
+		},
+		{
+			name: "Persistent added to an Instance stored with storage: {}", fixture: replicationFixture,
+			old:  withStorage(&corev1alpha1.Storage{Type: corev1alpha1.StorageTypePersistent}),
+			want: []string{"spec.components[engine].storage.type"},
+		},
+		{
+			name: "Ephemeral on an Instance stored without storage", fixture: replicationFixture,
+			mutate: withStorage(ephemeralStorage()),
+			old:    withStorage(nil),
+		},
+		{
+			name: "Ephemeral on an Instance stored with storage: {}", fixture: replicationFixture,
+			mutate: withStorage(ephemeralStorage()),
+			old:    withStorage(&corev1alpha1.Storage{Type: corev1alpha1.StorageTypePersistent}),
+		},
+		// A Persistent storage without a size fails the runtime's size
+		// check, whether it sets a storage class or not. An Instance stored
+		// with one (2.0.0-alpha.2's storage: {}) keeps running in memory:
+		// the admission ratchet and SpecOutdated keep it, unchanged.
+		{
+			name: "storage class without a size", fixture: replicationFixture,
+			mutate: withStorage(&corev1alpha1.Storage{StorageClass: new("fast")}),
+			want:   []string{"spec.components[engine].storage.size"},
+		},
+		{
+			name: "reconciling a stored storage: {}", fixture: replicationFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				withStorage(&corev1alpha1.Storage{Type: corev1alpha1.StorageTypePersistent})(in)
+				in.ResourceVersion = "1"
+			},
+			want: []string{"spec.components[engine].storage.size"},
 		},
 		{
 			name: "engine memory limit", fixture: replicationFixture,
@@ -692,6 +795,40 @@ func TestValidate(t *testing.T) {
 			}
 			assert.Equal(t, tt.want, got, "errors: %v", res.Errors)
 			assert.Equal(t, tt.warns, len(res.Warnings) > 0, "warnings: %v", res.Warnings)
+		})
+	}
+}
+
+// A change between persistence and in memory is refused with a message
+// that names storage.type, whether provider-runtime refuses it, as a change
+// of type, or Validate does, as a size on an Instance stored before
+// storage.type. The CRD refuses the removal of persistent storage first;
+// Validate refuses it too.
+func TestValidateStorageChangeNamesStorageType(t *testing.T) {
+	t.Parallel()
+	v := validationtest.New(t, New(Options{}), providerSpecPath)
+	tests := []struct {
+		name     string
+		was, now *corev1alpha1.Storage
+	}{
+		{name: "Persistent to Ephemeral", was: persistentStorage("10Gi"), now: ephemeralStorage()},
+		{name: "Ephemeral to Persistent", was: ephemeralStorage(), now: persistentStorage("10Gi")},
+		{name: "Persistent removed", was: persistentStorage("10Gi")},
+		{name: "no storage to Persistent", now: persistentStorage("10Gi")},
+		{name: "storage: {} to Persistent", was: &corev1alpha1.Storage{Type: corev1alpha1.StorageTypePersistent}, now: persistentStorage("10Gi")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			old := validationtest.Load(t, replicationFixture)
+			withStorage(tt.was)(old)
+			in := validationtest.Load(t, replicationFixture)
+			withStorage(tt.now)(in)
+
+			res := v.Run(in, old)
+			require.Len(t, res.Errors, 1, "errors: %v", res.Errors)
+			assert.Equal(t, "spec.components[engine].storage.type", res.Errors[0].Field)
+			assert.Contains(t, res.Errors[0].Detail, "storage.type")
 		})
 	}
 }

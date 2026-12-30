@@ -24,6 +24,7 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	valkeyv1alpha1 "github.com/valkey-io/valkey-operator/api/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -90,7 +91,11 @@ func (p *Provider) Status(c *controller.Context) (controller.Status, error) {
 		return controller.Status{}, fmt.Errorf("list ValkeyNodes of cluster %q: %w", c.Name(), err)
 	}
 
-	status := withDesiredReplicas(c, observe(vc, liveNodes(nodes.Items)))
+	live := liveNodes(nodes.Items)
+	status := withDesiredReplicas(c, observe(vc, live))
+	if status, err = withStorageSize(c, status, live); err != nil {
+		return controller.Status{}, err
+	}
 
 	// The connection details are reported as soon as clients can connect,
 	// not only once the cluster has converged: whoever is told the database
@@ -138,6 +143,49 @@ func withDesiredReplicas(c *controller.Context, status controller.Status) contro
 		status = status.WithDesiredReplicas(common.ComponentEngine, enginePods(c.Instance()))
 	}
 	return status
+}
+
+// withStorageSize reports the size the engine's volumes have, the smallest
+// across its nodes, read from their PersistentVolumeClaims. A node without
+// persistence runs in memory and has no volume, so an Instance with
+// storage.type Ephemeral reports no size. Only the claims of the given
+// nodes count: a claim kept by the Retain policy of a node that is gone,
+// after a scale-in or from an earlier Instance of the same name, holds no
+// data of this one.
+// The claims are read from the API server, not the cache, which would watch
+// every claim in the cluster; a ValkeyNode reports a finished resize in its
+// conditions, which requeues the Instance.
+func withStorageSize(c *controller.Context, status controller.Status, nodes []valkeyv1alpha1.ValkeyNode) (controller.Status, error) {
+	persistent := map[string]bool{}
+	for i := range nodes {
+		if nodes[i].Spec.Persistence != nil {
+			persistent[nodes[i].Name] = true
+		}
+	}
+	if len(persistent) == 0 {
+		return status, nil
+	}
+
+	list := &unstructured.UnstructuredList{}
+	list.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("PersistentVolumeClaimList"))
+	if err := c.List(list, client.MatchingLabels{clusterLabel: c.Name()}); err != nil {
+		return controller.Status{}, fmt.Errorf("list PersistentVolumeClaims of cluster %q: %w", c.Name(), err)
+	}
+	claims := make([]corev1.PersistentVolumeClaim, 0, len(list.Items))
+	for i := range list.Items {
+		if !persistent[list.Items[i].GetLabels()[nodeNameLabel]] {
+			continue
+		}
+		var claim corev1.PersistentVolumeClaim
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(list.Items[i].Object, &claim); err != nil {
+			return controller.Status{}, fmt.Errorf("decode PersistentVolumeClaim %q: %w", list.Items[i].GetName(), err)
+		}
+		claims = append(claims, claim)
+	}
+	if size, ok := controller.ProvisionedStorageSize(claims); ok {
+		status = status.WithStorageSize(common.ComponentEngine, size)
+	}
+	return status, nil
 }
 
 // liveNodes returns the ValkeyNodes that are not being deleted, sorted by

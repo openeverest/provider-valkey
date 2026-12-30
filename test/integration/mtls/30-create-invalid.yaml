@@ -17,3 +17,5 @@ spec:
     engine:
       type: valkey
       replicas: 0
+      storage:
+        type: Ephemeral

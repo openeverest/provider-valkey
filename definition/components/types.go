@@ -20,7 +20,8 @@ type ValkeyEngineConfig struct {
 	// StorageReclaimPolicy controls what happens to the data volumes (PVCs)
 	// when the Instance is deleted: "Delete" (default) removes them, and also
 	// the volume of a node removed by scaling in; "Retain" keeps them, so an
-	// Instance of the same name and layout starts on the data again.
+	// Instance of the same name and layout starts on the data again. With
+	// storage.type Ephemeral there are no volumes, so it has no effect.
 	// +optional
 	StorageReclaimPolicy string `json:"storageReclaimPolicy,omitempty"`
 }

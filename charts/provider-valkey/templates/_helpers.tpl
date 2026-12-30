@@ -102,3 +102,27 @@ tls.key: {{ $cert.Key | b64enc }}
 ca.crt: {{ $ca.Cert | b64enc }}
 {{- end }}
 {{- end }}
+
+{{/*
+The default preset of each topology, as YAML mapping the topology to the name
+of its ClusterInstancePreset: the enabled presets with default: true. The
+Provider names it in spec.topologies.<topology>.defaultPreset. Clients match
+the default on provider and topology, so a default preset must name its
+topology and a topology has at most one.
+*/}}
+{{- define "provider-valkey.defaultPresets" -}}
+{{- $defaults := dict }}
+{{- range $preset := .Values.presets }}
+{{- if and $preset.enabled $preset.default }}
+{{- $topology := dig "topology" "type" "" ($preset.spec | default dict) }}
+{{- if not $topology }}
+{{- fail (printf "preset %s is a default preset but sets no spec.topology.type: clients pick the default by provider and topology, so a default preset must name its topology" $preset.name) }}
+{{- end }}
+{{- if hasKey $defaults $topology }}
+{{- fail (printf "presets %s and %s are both the default for topology %q: set default on at most one" (trimPrefix (printf "%s-" $.Values.provider.shortName) (get $defaults $topology)) $preset.name $topology) }}
+{{- end }}
+{{- $_ := set $defaults $topology (printf "%s-%s" $.Values.provider.shortName $preset.name) }}
+{{- end }}
+{{- end }}
+{{- toYaml $defaults }}
+{{- end }}

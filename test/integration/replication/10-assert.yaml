@@ -10,3 +10,5 @@ status:
   (conditions[?type == 'Available'].status | [0]): "True"
   # One shard of a primary and one replica.
   (components[?name == 'engine'] | [0].desiredReplicas): 2
+  # The size the engine's volumes have.
+  (components[?name == 'engine'] | [0].storage.size): 10Gi

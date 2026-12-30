@@ -15,11 +15,6 @@ permissions:
 
 env:
   IMG: provider-valkey:ci
-  # The openeverest/openeverest ref the OpenEverest controller is built from.
-  # Keep it in step with the openeverest/v2 revision pinned in go.mod, whose
-  # CRDs make install-test-crds applies: the tag of the core release go.mod
-  # requires, or main while go.mod pins a commit of core main.
-  OPENEVEREST_BRANCH: v2.0.0-alpha.2
 
 jobs:
   test:
@@ -42,17 +37,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Checkout OpenEverest
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          repository: openeverest/openeverest
-          ref: ${{ env.OPENEVEREST_BRANCH }}
-          path: _openeverest
-
       - name: Set up Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
+
+      # The OpenEverest controller is built from the openeverest/openeverest
+      # commit pinned in go.mod, whose CRDs make install-test-crds applies.
+      - name: Resolve the OpenEverest commit pinned in go.mod
+        id: openeverest
+        run: |
+          ref=$(make -s openeverest-ref)
+          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout OpenEverest
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: openeverest/openeverest
+          ref: ${{ steps.openeverest.outputs.ref }}
+          path: _openeverest
 
       - name: Install k3d
         run: |
