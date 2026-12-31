@@ -2,8 +2,8 @@ apiVersion: v2
 name: provider-valkey
 description: A Helm chart for deploying the OpenEverest provider-valkey provider
 type: application
-version: 1.0.0
-appVersion: "1.0.0"
+version: 1.0.1
+appVersion: "1.0.1"
 keywords:
   - openeverest
   - provider
@@ -22,4 +22,4 @@ dependencies:
     repository: https://valkey.io/valkey-helm/
     condition: operator.enabled
 annotations:
-  openeverest.io/contract-version: "2.0.0-rc.1"
+  openeverest.io/contract-version: "2.0.0"
